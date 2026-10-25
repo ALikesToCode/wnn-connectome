@@ -21,6 +21,8 @@ from connectome.metric import evaluate
 from connectome.model import ModelConfig, SeqModel
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
+# valid half B: never used by scripts/mask_model.py, so row-weighted runs are compared on it
+VALID_B = np.sort(np.random.default_rng(123).permutation(1873)[1873 // 2:])
 
 
 def detach(state):
@@ -107,7 +109,13 @@ def main():
     ap.add_argument("--eval-valid", type=int, default=0, help="valid sequences per epoch eval (0 = all)")
     ap.add_argument("--amp", default="none", help="none | bf16 | fp16")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--row-weight", type=float, default=0.0,
+                    help="gamma: multiply loss weights by (P + row_floor)^gamma, P = predicted P(is_scored)")
+    ap.add_argument("--row-floor", type=float, default=0.05)
+    ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    if args.mem_frac:
+        torch.cuda.set_per_process_memory_fraction(args.mem_frac)
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
@@ -169,12 +177,15 @@ def main():
         per_split = {}
         for j in order:
             per_split.setdefault(id(jobs[j][0]), (jobs[j][0], []))[1].append(jobs[j][1])
-        iters = {k: iter(Prefetcher(s, b)) for k, (s, b) in per_split.items()}
+        use_p = args.row_weight > 0
+        iters = {k: iter(Prefetcher(s, b, with_p=use_p)) for k, (s, b) in per_split.items()}
         seq_order = [id(jobs[j][0]) for j in order]
         for bi, key in enumerate(seq_order):
-            x, y, _ = next(iters[key])
+            x, y, _, *pw = next(iters[key])
             x = x.to(device, non_blocking=True)
             y = y.to(device, non_blocking=True)
+            if use_p:
+                rw = (pw[0].to(device, non_blocking=True).float() + args.row_floor) ** args.row_weight
             state = None
             for s in range(0, T, args.chunk):
                 xc, yc = x[:, s:s + args.chunk], y[:, s:s + args.chunk]
@@ -187,7 +198,7 @@ def main():
                     continue
                 p, yy = pred[:, lo:], yc[:, lo:]
                 if args.loss == "mse":
-                    loss = weighted_mse(p, yy)
+                    loss = weighted_mse(p, yy, rw[:, s + lo:s + args.chunk, None] if use_p else None)
                 elif args.loss == "corr":
                     loss = weighted_corr_loss(p, yy)
                 else:
@@ -213,9 +224,9 @@ def main():
         if (epoch + 1) % args.eval_every == 0 or epoch == args.epochs - 1:
             for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):
                 vidx = np.arange(valid.n) if not args.eval_valid else np.arange(args.eval_valid)
-                rv = evaluate(m, valid, vidx, device)
+                rv = evaluate(m, valid, vidx, device, subsets={"B": VALID_B})
                 rh = evaluate(m, train, ho_idx, device)
-                rec.update({f"{tag}valid_wp": rv["wp_mask"], f"{tag}valid_all": rv["wp_all"],
+                rec.update({f"{tag}valid_wp": rv["wp_mask"], f"{tag}valid_B": rv.get("wp_mask_B"), f"{tag}valid_all": rv["wp_all"],
                             f"{tag}valid_t0": rv["t0_mask"], f"{tag}valid_t1": rv["t1_mask"],
                             f"{tag}hold_all": rh["wp_all"]})
             score = max(rec.get("valid_wp", -1), rec.get("ema_valid_wp", -1))

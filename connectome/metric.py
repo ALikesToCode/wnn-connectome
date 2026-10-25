@@ -62,7 +62,14 @@ def score(preds: np.ndarray, Y: np.ndarray, M: np.ndarray | None):
     return res
 
 
-def evaluate(model, split: Split, idx: np.ndarray, device):
+def evaluate(model, split: Split, idx: np.ndarray, device, subsets: dict | None = None):
+    """subsets: name -> array of sequence indices (within split); adds wp_mask_<name>."""
     idx = np.sort(idx)
     preds, Y, M = predict_split(model, split, idx, device)
-    return score(preds, Y, M if M.any() else None)
+    res = score(preds, Y, M if M.any() else None)
+    for name, sub in (subsets or {}).items():
+        sel = np.isin(idx, sub)
+        if sel.any():
+            r = score(preds[sel], Y[sel], M[sel] if M[sel].any() else None)
+            res[f"wp_mask_{name}"] = r.get("wp_mask", float("nan"))
+    return res

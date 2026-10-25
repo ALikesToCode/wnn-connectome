@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[1] / "data"
 T = 20_000
 WARMUP = 99
 _POOL = ThreadPoolExecutor(8)
-_TORCH_DTYPE = {np.dtype(np.float32).str: torch.float32, np.dtype(np.bool_).str: torch.bool}
+_TORCH_DTYPE = {np.dtype(np.float32).str: torch.float32, np.dtype(np.bool_).str: torch.bool,
+                np.dtype(np.float16).str: torch.float16}
 
 
 class _Array:
@@ -54,11 +55,13 @@ class Split:
         self.X, self.Y, self.M = self.Xa.mm, self.Ya.mm, self.Ma.mm
         self.seq_ix = np.load(d / "seq_ix.npy")
         self.n = self.X.shape[0]
+        # optional per-row weights, e.g. P(is_scored) from scripts/mask_model.py
+        self.Pa = _Array(d / "P.npy") if (d / "P.npy").exists() else None
 
-    def batch(self, idx: np.ndarray, pin: bool = False):
+    def batch(self, idx: np.ndarray, pin: bool = False, with_p: bool = False):
         idx = np.sort(np.asarray(idx))
         outs = []
-        for arr in (self.Xa, self.Ya, self.Ma):
+        for arr in (self.Xa, self.Ya, self.Ma) + ((self.Pa,) if with_p else ()):
             shape = (len(idx), *arr.shape[1:])
             if pin:
                 t = torch.empty(shape, dtype=_TORCH_DTYPE[arr.dtype.str], pin_memory=True)
@@ -79,15 +82,15 @@ def holdout_split(n: int, n_hold: int, seed: int = 0):
 class Prefetcher:
     """Reads the next batches of whole sequences on a background thread into pinned tensors."""
 
-    def __init__(self, split: Split, batches: list[np.ndarray], depth: int = 2):
-        self.split, self.batches = split, batches
+    def __init__(self, split: Split, batches: list[np.ndarray], depth: int = 2, with_p: bool = False):
+        self.split, self.batches, self.with_p = split, batches, with_p
         self.q: queue.Queue = queue.Queue(maxsize=depth)
         self.t = threading.Thread(target=self._run, daemon=True)
         self.t.start()
 
     def _run(self):
         for idx in self.batches:
-            self.q.put(self.split.batch(idx, pin=True))
+            self.q.put(self.split.batch(idx, pin=True, with_p=self.with_p))
         self.q.put(None)
 
     def __iter__(self):
