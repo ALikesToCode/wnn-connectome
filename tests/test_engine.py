@@ -30,6 +30,12 @@ ROOT = Path(__file__).resolve().parents[1]
 torch.set_num_threads(1)
 torch.set_num_interop_threads(1)
 
+# These are prediction regression bounds for the seeded models below, not
+# universal error bounds on arbitrary recurrent networks. BF16 rounds each
+# normal weight within 0.39%; int8 within half a row-scale. The real-checkpoint
+# score gate is measured separately by tools/accuracy_check.py.
+DTYPE_TOLERANCE = {"fp32": 2e-4, "bf16": 0.008, "int8": 0.02}
+
 
 @pytest.fixture(scope="session")
 def validation():
@@ -216,13 +222,15 @@ def test_full_sequence(validation, scratch, record_property):
     print(f" full 20,000-step GRU: max_abs_error={error:.9g}")
 
 
+@pytest.mark.parametrize("dtype", ["fp32", "bf16", "int8"])
 @pytest.mark.parametrize("layout", ["in_out", "out_in"])
-def test_fresh_process_determinism(validation, scratch, monkeypatch, layout):
+def test_fresh_process_determinism(validation, scratch, monkeypatch, layout, dtype):
     monkeypatch.setattr(
         exporter, "LAYOUT_THRESHOLD_BYTES", 0 if layout == "out_in" else 2**60
     )
     model = make_model(ModelConfig(hidden=96, layers=2, ema_alphas=(0.1, 0.01)), 89)
-    directory = export_submission([model], [1.0], scratch / "determinism")
+    gates = "fused" if dtype != "fp32" and layout == "out_in" else "separate"
+    directory = export_submission([model], [1.0], scratch / "determinism", dtype, gates)
     script = """import importlib.util, sys
 from types import SimpleNamespace
 import numpy as np
@@ -316,10 +324,11 @@ def test_ensemble(validation, scratch, record_property):
     print(f" heterogeneous ensemble: max_abs_error={error:.9g}")
 
 
+@pytest.mark.parametrize("dtype", ["fp32", "bf16", "int8"])
 @pytest.mark.parametrize("backend", ["numpy", "numba-loops"])
 @pytest.mark.parametrize("layout", ["in_out", "out_in"])
 def test_optional_dependencies(
-    validation, scratch, backend, record_property, monkeypatch, layout
+    validation, scratch, backend, record_property, monkeypatch, layout, dtype
 ):
     monkeypatch.setattr(
         exporter, "LAYOUT_THRESHOLD_BYTES", 0 if layout == "out_in" else 2**60
@@ -338,7 +347,10 @@ def test_optional_dependencies(
         )
         for kind, seed in (("gru", 17), ("lstm", 18))
     ]
-    directory = export_submission(models, [0.3, 0.7], scratch / "fallback")
+    gates = "fused" if dtype != "fp32" and layout == "out_in" else "separate"
+    directory = export_submission(
+        models, [0.3, 0.7], scratch / "fallback", dtype, gates
+    )
     rows = validation[0, :300].copy()
     np.save(scratch / "rows.npy", rows)
     # Block each optional accelerator before importing the exported solution.
@@ -350,7 +362,10 @@ spec = importlib.util.spec_from_file_location("solution", sys.argv[1]+"/solution
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 model = module.PredictionModel()
-assert model.engine.backend == sys.argv[4] and "torch" not in sys.modules
+expected = sys.argv[4]
+if expected != "numpy" and model.engine.weights_dtype != "fp32":
+    expected = "numba-" + model.engine.weights_dtype
+assert model.engine.backend == expected and "torch" not in sys.modules
 x = np.load(sys.argv[2])
 runs = []
 for seq in (0, 1):
@@ -383,10 +398,11 @@ np.save(sys.argv[3], runs[0])
     error = float(np.max(np.abs(actual - expected)))
     record_property("max_abs_error", error)
     print(f" {backend}: max_abs_error={error:.9g}")
-    np.testing.assert_allclose(actual, expected, rtol=0, atol=2e-4)
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=DTYPE_TOLERANCE[dtype])
 
 
-def test_pack_and_cli(validation, scratch, monkeypatch):
+@pytest.mark.parametrize("dtype", ["fp32", "bf16", "int8"])
+def test_pack_and_cli(validation, scratch, monkeypatch, dtype):
     model = make_model(ModelConfig(hidden=32, layers=1), 99)
     checkpoint = scratch / "checkpoint.pt"
     torch.save(
@@ -401,10 +417,17 @@ def test_pack_and_cli(validation, scratch, monkeypatch):
             str(checkpoint),
             "--out",
             str(scratch / "cli"),
+            "--weights-dtype",
+            dtype,
+            "--gate-layout",
+            "separate" if dtype == "fp32" else "fused",
         ],
         cwd=ROOT,
         check=True,
         timeout=120,
+    )
+    assert (
+        json.loads((scratch / "cli/config.json").read_text())["weights_dtype"] == dtype
     )
     archive = pack_submission(
         scratch / "cli", scratch / "packed.zip", ROOT / "data/valid/X.npy"
@@ -428,6 +451,8 @@ def test_export_validation_and_folding(scratch):
     )
     directory = export_submission([model], [1.0], scratch / "residual")
     assert json.loads((directory / "config.json").read_text())["members"][0][-1] == 0
+    with pytest.raises(ValueError, match="weights_dtype"):
+        export_submission([model], [1.0], scratch / "bad-dtype", "fp16")
     with pytest.raises(ValueError, match="one weight"):
         export_submission([model], [], scratch / "bad-length")
     with pytest.raises(ValueError, match="finite"):
@@ -442,3 +467,96 @@ def test_export_validation_and_folding(scratch):
         tiny_std.feat_std[0] = 1e-40
     directory = export_submission([tiny_std], [1.0], scratch / "unfoldable")
     assert json.loads((directory / "config.json").read_text())["members"][0][-1] == 0
+
+
+@pytest.mark.parametrize("gate_layout", ["separate", "fused"])
+@pytest.mark.parametrize("dtype", ["fp32", "bf16", "int8"])
+@pytest.mark.parametrize("kind", ["gru", "lstm"])
+def test_compact_parity(validation, scratch, record_property, dtype, kind, gate_layout):
+    cfg = ModelConfig(
+        rnn=kind,
+        d_in=0 if kind == "gru" else 96,
+        hidden=112 if kind == "gru" else 96,
+        layers=2,
+        residual=True,
+        feat_diff=kind != "gru",
+        ema_alphas=() if kind == "gru" else (0.1, 0.01),
+        head_hidden=32,
+        head_act="tanh",
+        out_scale=-1.7,
+    )
+    model = make_model(cfg, 111)
+    directory = export_submission(
+        [model], [1.0], scratch / "compact", dtype, gate_layout
+    )
+    exported = load(directory)
+    error = 0.0
+    for seq in range(2):
+        rows = validation[seq, :2000]
+        actual = stream(exported, rows, seq)
+        expected = reference(model, rows)
+        error = max(error, float(np.max(np.abs(actual - expected))))
+        np.testing.assert_allclose(
+            actual, expected, atol=DTYPE_TOLERANCE[dtype], rtol=0
+        )
+        assert np.array_equal(actual, stream(exported, rows, seq + 100))
+    with np.load(directory / "model.npz", allow_pickle=False) as arrays:
+        config = json.loads((directory / "config.json").read_text())
+        storage = {"fp32": np.float32, "bf16": np.uint16, "int8": np.int8}[dtype]
+        assert all(arrays[key].dtype == storage for key in config["matrices"])
+        assert all(arrays[key].dtype == np.float32 for key in config["vectors"])
+    assert exported.engine.output.dtype == np.float32
+    record_property("max_abs_error", error)
+    print(f" {kind}/{dtype}: max_abs_error={error:.9g}")
+
+
+def test_compact_rounding_and_zero_rows(scratch):
+    for dtype in ("bf16", "int8"):
+        model = make_model(ModelConfig(hidden=8, d_in=8, layers=1), 112)
+        with torch.no_grad():
+            model.head.weight.zero_()
+        directory = export_submission([model], [1.0], scratch / dtype, dtype)
+        exported = load(directory)
+        row = np.zeros(112, np.float32)
+        exported.engine.advance(row, True, *exported.engine.args)
+        np.testing.assert_allclose(
+            exported.engine.output, model.head.bias.detach().numpy(), atol=1e-7
+        )
+    config = {"weights_dtype": "bf16", "matrices": ["w"]}
+    # Exactly halfway rounds to the even retained mantissa, on either side.
+    original = np.array([0x3F808000, 0x3F818000, 0xBF808000], np.uint32)
+    arrays = {"w": original.view(np.float32).reshape(1, -1)}
+    exporter._quantize(config, arrays)
+    np.testing.assert_array_equal(arrays["w"][0], [0x3F80, 0x3F82, 0xBF80])
+
+
+def test_accuracy_mask_convention(scratch, monkeypatch):
+    from tools import accuracy_check
+
+    rng = np.random.default_rng(2)
+    y = rng.normal(size=(1, 20_000, 2)).astype(np.float32)
+    mask = np.ones((1, 20_000), bool)
+    mask[:, 100:200] = False
+    for name, value in (
+        ("X", np.zeros((1, 20_000, 112), np.float32)),
+        ("Y", y),
+        ("M", mask),
+    ):
+        np.save(scratch / f"{name}.npy", value)
+    baseline, candidate = y.copy(), y.copy()
+    candidate[:, :99] += 100
+    candidate[:, 100:200] -= 100
+    for dtype in ("fp32", "bf16"):
+        directory = scratch / dtype
+        directory.mkdir()
+        (directory / "config.json").write_text(json.dumps({"weights_dtype": dtype}))
+    monkeypatch.setattr(
+        accuracy_check,
+        "predict",
+        lambda directory, *_: baseline if directory.name == "fp32" else candidate,
+    )
+    report = accuracy_check.check(scratch / "fp32", [scratch / "bf16"], scratch, 1)[1]
+    assert report["score_delta"] == 0
+    assert report["max_abs_difference"] >= 100
+    assert report["max_abs_difference_scored"] == 0
+    assert report["scored_rows"] == 20_000 - 99 - 100
