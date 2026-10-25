@@ -92,6 +92,7 @@ def main():
     ap.add_argument("--residual", action="store_true")
     ap.add_argument("--head-hidden", type=int, default=0)
     ap.add_argument("--no-diff", action="store_true")
+    ap.add_argument("--dropout", type=float, default=0.0, help="dropout on each RNN layer input (training only)")
     ap.add_argument("--ema", default="", help="comma-separated EMA alphas, e.g. 0.1,0.01")
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--batch", type=int, default=128)
@@ -131,6 +132,7 @@ def main():
         ema_alphas=tuple(float(a) for a in args.ema.split(",") if a),
         d_in=args.d_in, in_act=args.in_act, rnn=args.rnn, hidden=args.hidden,
         layers=args.layers, residual=args.residual, head_hidden=args.head_hidden,
+        extra={"dropout": args.dropout} if args.dropout else {},
     )
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())

@@ -116,10 +116,13 @@ class SeqModel(nn.Module):
             fstate, hs = state
         f, fstate = self.features(x, fstate)
         u = (f - self.feat_mean) / self.feat_std
+        drop = float(self.cfg.extra.get("dropout", 0.0)) if self.training else 0.0
         if self.cfg.d_in:
             u = act(self.cfg.in_act, self.inp(u))
         new_hs = []
         for rnn, h in zip(self.rnns, hs):
+            if drop:
+                u = F.dropout(u, drop, True)
             out, h = rnn(u, h)
             u = out + u if (self.cfg.residual and out.shape[-1] == u.shape[-1]) else out
             new_hs.append(h)
