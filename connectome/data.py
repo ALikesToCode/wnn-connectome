@@ -49,7 +49,7 @@ class _Array:
 
 
 class Split:
-    def __init__(self, name: str, p_name: str = "P"):
+    def __init__(self, name: str, p_name: str = "P", t_name: str | None = None):
         d = ROOT / name
         self.Xa, self.Ya, self.Ma = _Array(d / "X.npy"), _Array(d / "Y.npy"), _Array(d / "M.npy")
         self.X, self.Y, self.M = self.Xa.mm, self.Ya.mm, self.Ma.mm
@@ -57,11 +57,13 @@ class Split:
         self.n = self.X.shape[0]
         # optional per-row weights, e.g. P(is_scored) from scripts/mask_model.py
         self.Pa = _Array(d / f"{p_name}.npy") if (d / f"{p_name}.npy").exists() else None
+        # optional teacher predictions (n_seq, T, 2) for distillation, from scripts/teacher_preds.py
+        self.Ta = _Array(d / f"{t_name}.npy") if t_name else None
 
-    def batch(self, idx: np.ndarray, pin: bool = False, with_p: bool = False):
+    def batch(self, idx: np.ndarray, pin: bool = False, with_p: bool = False, with_t: bool = False):
         idx = np.sort(np.asarray(idx))
         outs = []
-        for arr in (self.Xa, self.Ya, self.Ma) + ((self.Pa,) if with_p else ()):
+        for arr in (self.Xa, self.Ya, self.Ma) + ((self.Pa,) if with_p else ()) + ((self.Ta,) if with_t else ()):
             shape = (len(idx), *arr.shape[1:])
             if pin:
                 t = torch.empty(shape, dtype=_TORCH_DTYPE[arr.dtype.str], pin_memory=True)
@@ -82,15 +84,16 @@ def holdout_split(n: int, n_hold: int, seed: int = 0):
 class Prefetcher:
     """Reads the next batches of whole sequences on a background thread into pinned tensors."""
 
-    def __init__(self, split: Split, batches: list[np.ndarray], depth: int = 2, with_p: bool = False):
-        self.split, self.batches, self.with_p = split, batches, with_p
+    def __init__(self, split: Split, batches: list[np.ndarray], depth: int = 2, with_p: bool = False,
+                 with_t: bool = False):
+        self.split, self.batches, self.with_p, self.with_t = split, batches, with_p, with_t
         self.q: queue.Queue = queue.Queue(maxsize=depth)
         self.t = threading.Thread(target=self._run, daemon=True)
         self.t.start()
 
     def _run(self):
         for idx in self.batches:
-            self.q.put(self.split.batch(idx, pin=True, with_p=self.with_p))
+            self.q.put(self.split.batch(idx, pin=True, with_p=self.with_p, with_t=self.with_t))
         self.q.put(None)
 
     def __iter__(self):

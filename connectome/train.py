@@ -34,13 +34,17 @@ def detach(state):
     return fstate, out
 
 
-def weighted_mse(pred, y, row_w=None):
-    """Mean over targets of sum(w (p - y)^2) / sum(w), with w = |clip(y)| (the metric's weights)."""
+def weighted_mse(pred, y, row_w=None, target=None):
+    """Mean over targets of sum(w (p - y)^2) / sum(w), with w = |clip(y)| (the metric's weights).
+
+    target, if given, replaces y as the regression target (distillation) while w still comes from y.
+    """
     yc = y.clamp(-2, 2)
     w = yc.abs()
     if row_w is not None:
         w = w * row_w
-    return ((w * (pred - yc) ** 2).sum((0, 1)) / w.sum((0, 1)).clamp_min(1e-6)).mean()
+    tgt = yc if target is None else target
+    return ((w * (pred - tgt) ** 2).sum((0, 1)) / w.sum((0, 1)).clamp_min(1e-6)).mean()
 
 
 def weighted_corr_loss(pred, y):
@@ -117,6 +121,8 @@ def main():
                     help="gamma: multiply loss weights by (P + row_floor)^gamma, P = predicted P(is_scored)")
     ap.add_argument("--row-floor", type=float, default=0.05)
     ap.add_argument("--p-name", default="P", help="row-weight file data/<split>/<name>.npy")
+    ap.add_argument("--distill", default="", help="teacher prediction file data/<split>/<name>.npy")
+    ap.add_argument("--distill-alpha", type=float, default=0.5, help="target = a * teacher + (1 - a) * y")
     ap.add_argument("--valid-true-mask", action="store_true",
                     help="for valid sequences in training, weight rows by the true is_scored mask instead of P")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
@@ -143,7 +149,8 @@ def main():
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
 
-    train, valid = Split("train", args.p_name), Split("valid", args.p_name)
+    t_name = args.distill or None
+    train, valid = Split("train", args.p_name, t_name), Split("valid", args.p_name, t_name)
     tr_idx, ho_idx = holdout_split(train.n, args.holdout, seed=0)
     if args.max_train:
         tr_idx = tr_idx[:args.max_train]
@@ -188,12 +195,17 @@ def main():
         for j in order:
             per_split.setdefault(id(jobs[j][0]), (jobs[j][0], []))[1].append(jobs[j][1])
         use_p = args.row_weight > 0
-        iters = {k: iter(Prefetcher(s, b, with_p=use_p)) for k, (s, b) in per_split.items()}
+        use_t = bool(args.distill)
+        iters = {k: iter(Prefetcher(s, b, with_p=use_p, with_t=use_t)) for k, (s, b) in per_split.items()}
         seq_order = [id(jobs[j][0]) for j in order]
         for bi, key in enumerate(seq_order):
-            x, y, mtrue, *pw = next(iters[key])
+            x, y, mtrue, *extra = next(iters[key])
+            pw = extra[:1] if use_p else []
             x = x.to(device, non_blocking=True)
             y = y.to(device, non_blocking=True)
+            if use_t:
+                tch = extra[-1].to(device, non_blocking=True).float().clamp(-2, 2)
+                tgt_all = args.distill_alpha * tch + (1 - args.distill_alpha) * y.clamp(-2, 2)
             if args.aug_scale or args.aug_shift:
                 # simulate regime shifts: each sequence gets its own affine distortion of every feature
                 B_, _, D_ = x.shape
@@ -217,7 +229,8 @@ def main():
                     continue
                 p, yy = pred[:, lo:], yc[:, lo:]
                 if args.loss == "mse":
-                    loss = weighted_mse(p, yy, rw[:, s + lo:s + args.chunk, None] if use_p else None)
+                    loss = weighted_mse(p, yy, rw[:, s + lo:s + args.chunk, None] if use_p else None,
+                                        tgt_all[:, s + lo:s + args.chunk] if use_t else None)
                 elif args.loss == "corr":
                     loss = weighted_corr_loss(p, yy)
                 else:
