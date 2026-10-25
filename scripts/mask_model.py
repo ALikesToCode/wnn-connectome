@@ -53,6 +53,8 @@ def main():
     ap.add_argument("--all-valid", action="store_true", help="train on every valid sequence (production weights)")
     ap.add_argument("--hidden", type=int, default=128)
     ap.add_argument("--epochs", type=int, default=6)
+    ap.add_argument("--layers", type=int, default=2)
+    ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--out", default="P", help="writes data/<split>/<out>.npy")
     args = ap.parse_args()
     torch.manual_seed(0)
@@ -61,13 +63,13 @@ def main():
     a, b = valid_halves(valid.n)
     if args.all_valid:
         a = np.arange(valid.n)
-    cfg = ModelConfig(d_in=args.hidden, hidden=args.hidden, layers=2, ema_alphas=(0.1, 0.01))
+    cfg = ModelConfig(d_in=args.hidden, hidden=args.hidden, layers=args.layers, ema_alphas=(0.1, 0.01))
     m = SeqModel(cfg).to(dev)
     fit_feature_stats(m, valid, a[:32], dev)
     epochs = args.epochs
     steps = epochs * (len(a) // 64) * (T // 1000)
-    opt = torch.optim.AdamW(m.parameters(), lr=2e-3, weight_decay=1e-4)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=2e-3, total_steps=steps, pct_start=0.05)
+    opt = torch.optim.AdamW(m.parameters(), lr=args.lr, weight_decay=1e-4)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=steps, pct_start=0.05)
     rng = np.random.default_rng(0)
     for ep in range(epochs):
         m.train()
