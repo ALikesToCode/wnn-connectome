@@ -117,6 +117,8 @@ def main():
                     help="gamma: multiply loss weights by (P + row_floor)^gamma, P = predicted P(is_scored)")
     ap.add_argument("--row-floor", type=float, default=0.05)
     ap.add_argument("--p-name", default="P", help="row-weight file data/<split>/<name>.npy")
+    ap.add_argument("--valid-true-mask", action="store_true",
+                    help="for valid sequences in training, weight rows by the true is_scored mask instead of P")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
     mem_frac = args.mem_frac or float(os.environ.get("CONNECTOME_MEM_FRAC", "0"))
@@ -189,7 +191,7 @@ def main():
         iters = {k: iter(Prefetcher(s, b, with_p=use_p)) for k, (s, b) in per_split.items()}
         seq_order = [id(jobs[j][0]) for j in order]
         for bi, key in enumerate(seq_order):
-            x, y, _, *pw = next(iters[key])
+            x, y, mtrue, *pw = next(iters[key])
             x = x.to(device, non_blocking=True)
             y = y.to(device, non_blocking=True)
             if args.aug_scale or args.aug_shift:
@@ -199,7 +201,10 @@ def main():
                 b = args.aug_shift * torch.randn(B_, 1, D_, device=device)
                 x = x * a + b
             if use_p:
-                rw = (pw[0].to(device, non_blocking=True).float() + args.row_floor) ** args.row_weight
+                pr = pw[0].to(device, non_blocking=True).float()
+                if args.valid_true_mask and per_split[key][0] is valid:
+                    pr = mtrue.to(device, non_blocking=True).float()
+                rw = (pr + args.row_floor) ** args.row_weight
             state = None
             for s in range(0, T, args.chunk):
                 xc, yc = x[:, s:s + args.chunk], y[:, s:s + args.chunk]
