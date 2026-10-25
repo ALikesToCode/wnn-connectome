@@ -78,7 +78,7 @@ def main():
         for i, j in itertools.combinations(range(n), 2):
             w = [0.0] * n
             w[i] = w[j] = 0.5
-            print(f"pair {i},{j}: valid {score(w):.5f}")
+            print(f"pair {i},{j}: valid {score(w):.5f}  B {score(w, 'B'):.5f}")
 
 
 if __name__ == "__main__":
