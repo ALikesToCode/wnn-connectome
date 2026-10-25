@@ -52,4 +52,12 @@ Takeaways:
   (gru128_vAtm) was +0.001 on B.
 - C: `gru128_rw2` single (gamma 2, B 0.67374) against gru128_rw1 (gamma 1, LB 0.65376): row weighting
   transferred 3.5x to the leaderboard, so test whether sharper weighting helps there despite B.
+- D: `lstm128_kd10` single: LSTM128 distilled (alpha 1.0) from the 5-model average T5; matches the
+  teacher on valid (0.68510) and B (0.67791). Tests whether a distilled student transfers to test.
+- E: `gru128_rw1P3` single: probe of mask-model quality on the leaderboard (P3 vs P, B +0.0018).
+- Order: singles first (C, D), pairs (A, B) only after one single scores, because the current
+  engine build (connectome_engine.py md5 8cbf...) has not run on the scorer yet. E last.
+- Predictions written before submitting (treat +-0.002 as noise, +0.004 as signal):
+  A ~0.657, C ~0.653-0.655, D ~0.657, E 0.656-0.658 (>=0.6568 means mask quality transfers >1x),
+  B open: >=0.660 means valid data with true-mask weights is a real lever, ~0.657 means it is not.
 - All exports pass tools/parity.py (max |export - torch| 4.9e-4, the float16 cache precision).
