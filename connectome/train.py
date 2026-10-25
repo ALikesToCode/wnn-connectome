@@ -93,6 +93,8 @@ def main():
     ap.add_argument("--head-hidden", type=int, default=0)
     ap.add_argument("--no-diff", action="store_true")
     ap.add_argument("--dropout", type=float, default=0.0, help="dropout on each RNN layer input (training only)")
+    ap.add_argument("--aug-scale", type=float, default=0.0, help="per-sequence, per-feature multiplicative jitter (std)")
+    ap.add_argument("--aug-shift", type=float, default=0.0, help="per-sequence, per-feature additive jitter (std)")
     ap.add_argument("--ema", default="", help="comma-separated EMA alphas, e.g. 0.1,0.01")
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--batch", type=int, default=128)
@@ -189,6 +191,12 @@ def main():
             x, y, _, *pw = next(iters[key])
             x = x.to(device, non_blocking=True)
             y = y.to(device, non_blocking=True)
+            if args.aug_scale or args.aug_shift:
+                # simulate regime shifts: each sequence gets its own affine distortion of every feature
+                B_, _, D_ = x.shape
+                a = 1 + args.aug_scale * torch.randn(B_, 1, D_, device=device)
+                b = args.aug_shift * torch.randn(B_, 1, D_, device=device)
+                x = x * a + b
             if use_p:
                 rw = (pw[0].to(device, non_blocking=True).float() + args.row_floor) ** args.row_weight
             state = None
