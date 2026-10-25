@@ -36,3 +36,12 @@ Takeaways:
 - 5-model average (gru128_rw1, gru128_rw2, lstm128_rw1, lstm128, gru128_s1): valid 0.68525.
 - Targets are not a linear function of future price-like feature changes (r ~0.3-0.39),
   so there is no lagged-target shortcut.
+
+## Submission plan, 2026-10-26 UTC
+
+- A: `ens_gruP3_lstmPf` = gru128_rw1P3 + lstm128_rw1Pf (0.5/0.5), trained on train only. B 0.67814.
+- B: `ens_fin_rw1` = gru128_fin_rw1 + lstm128_fin_rw1 (0.5/0.5): same recipe (gamma 1, Pfull
+  weights on train) plus every valid sequence weighted by its true mask. No clean local score.
+- A vs B measures whether valid data with true-mask weights helps on test. The half-A version
+  (gru128_vAtm) was +0.001 on B.
+- Both exports pass tools/parity.py (max |export - torch| 4.9e-4, the float16 cache precision).
