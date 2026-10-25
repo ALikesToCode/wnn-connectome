@@ -121,12 +121,15 @@ def main():
                     help="gamma: multiply loss weights by (P + row_floor)^gamma, P = predicted P(is_scored)")
     ap.add_argument("--row-floor", type=float, default=0.05)
     ap.add_argument("--p-name", default="P", help="row-weight file data/<split>/<name>.npy")
+    ap.add_argument("--aux", default="", help="comma-separated target offsets for an auxiliary head, e.g. -200,-50,50,200")
+    ap.add_argument("--aux-weight", type=float, default=0.3)
     ap.add_argument("--distill", default="", help="teacher prediction file data/<split>/<name>.npy")
     ap.add_argument("--distill-alpha", type=float, default=0.5, help="target = a * teacher + (1 - a) * y")
     ap.add_argument("--valid-true-mask", action="store_true",
                     help="for valid sequences in training, weight rows by the true is_scored mask instead of P")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    aux_offsets = [int(v) for v in args.aux.split(",")] if args.aux else []
     mem_frac = args.mem_frac or float(os.environ.get("CONNECTOME_MEM_FRAC", "0"))
     if mem_frac:
         torch.cuda.set_per_process_memory_fraction(mem_frac)
@@ -144,7 +147,7 @@ def main():
         ema_alphas=tuple(float(a) for a in args.ema.split(",") if a),
         d_in=args.d_in, in_act=args.in_act, rnn=args.rnn, hidden=args.hidden,
         layers=args.layers, residual=args.residual, head_hidden=args.head_hidden,
-        extra={"dropout": args.dropout} if args.dropout else {},
+        extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets))) if v},
     )
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
@@ -235,6 +238,16 @@ def main():
                     loss = weighted_corr_loss(p, yy)
                 else:
                     loss = weighted_mse(p, yy) + weighted_corr_loss(p, yy)
+                if aux_offsets:
+                    t_idx = torch.arange(s + lo, s + xc.shape[1], device=device)
+                    aux = model.aux_out[:, lo:].float()
+                    aux_losses = []
+                    for k, h in enumerate(aux_offsets):
+                        j = t_idx + h
+                        ok = ((j >= 0) & (j < T)).float().view(1, -1, 1)
+                        ys = y[:, j.clamp(0, T - 1)]
+                        aux_losses.append(weighted_mse(aux[..., 2 * k:2 * k + 2], ys, ok.expand(len(ys), -1, 1)))
+                    loss = loss + args.aux_weight * torch.stack(aux_losses).mean()
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.clip)

@@ -86,6 +86,11 @@ class SeqModel(nn.Module):
             self.head2 = nn.Linear(cfg.head_hidden, 2)
         else:
             self.head = nn.Linear(width, 2)
+        # training-only auxiliary head: targets at other time offsets (see train.py --aux); never exported
+        n_aux = int(cfg.extra.get("aux", 0))
+        if n_aux:
+            self.aux_head = nn.Linear(width, 2 * n_aux)
+        self.aux_out = None
 
     # ---- causal feature transform -------------------------------------------------
     def init_feat_state(self, x0: torch.Tensor):
@@ -130,6 +135,7 @@ class SeqModel(nn.Module):
             y = self.head2(act(self.cfg.head_act, self.head1(u)))
         else:
             y = self.head(u)
+        self.aux_out = self.aux_head(u) if (self.training and hasattr(self, "aux_head")) else None
         return y * self.cfg.out_scale, (fstate, new_hs)
 
 
