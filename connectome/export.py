@@ -1,4 +1,5 @@
 """Export SeqModel checkpoints into a self-contained CPU submission directory."""
+
 from __future__ import annotations
 
 import argparse
@@ -13,6 +14,10 @@ from connectome import engine
 from connectome.model import ModelConfig, SeqModel
 
 ACTIVATIONS = {"none": 0, "relu": 1, "silu": 2, "tanh": 3}
+# Core-4 whole-working-set GEMV measurements favor output-major BLAS above
+# 4 MiB, input-major below. Export fixes the choice to preserve repeatability;
+# runtime timing-based selection could change the rounding order between runs.
+LAYOUT_THRESHOLD_BYTES = 4 * 1024**2
 SOLUTION = '''"""Stateful CPU submission entry point."""
 import hashlib
 import importlib.util
@@ -36,11 +41,18 @@ class PredictionModel(_Base):
 
 
 def _validate(cfg, state):
-    if cfg.rnn not in ("gru", "lstm") or cfg.in_act not in ACTIVATIONS or cfg.head_act not in ACTIVATIONS:
+    if (
+        cfg.rnn not in ("gru", "lstm")
+        or cfg.in_act not in ACTIVATIONS
+        or cfg.head_act not in ACTIVATIONS
+    ):
         raise ValueError("unsupported RNN or activation")
     if cfg.layers < 1 or cfg.hidden < 1 or cfg.d_in < 0 or cfg.head_hidden < 0:
         raise ValueError("invalid model widths or layer count")
-    if not math.isfinite(cfg.out_scale) or abs(cfg.out_scale) > np.finfo(np.float32).max:
+    if (
+        not math.isfinite(cfg.out_scale)
+        or abs(cfg.out_scale) > np.finfo(np.float32).max
+    ):
         raise ValueError("out_scale must be finite in float32")
     for key, value in state.items():
         if not np.isfinite(value).all():
@@ -59,16 +71,30 @@ def _fold_normalisation(weight, bias, mean, std):
     """
     scaled = weight.astype(np.float64) / std.astype(np.float64)[None, :]
     correction = scaled @ mean.astype(np.float64)
-    bound = np.max(np.abs(scaled) @ np.abs(mean.astype(np.float64))) * np.finfo(np.float32).eps
-    if (not np.isfinite(scaled).all() or np.max(np.abs(scaled)) > np.finfo(np.float32).max
-            or not np.isfinite(correction).all() or bound > 1e-5):
+    bound = (
+        np.max(np.abs(scaled) @ np.abs(mean.astype(np.float64)))
+        * np.finfo(np.float32).eps
+    )
+    if (
+        not np.isfinite(scaled).all()
+        or np.max(np.abs(scaled)) > np.finfo(np.float32).max
+        or not np.isfinite(correction).all()
+        or bound > 1e-5
+    ):
         return weight, bias, False
-    return scaled.astype(np.float32), (bias.astype(np.float64) - correction).astype(np.float32), True
+    return (
+        scaled.astype(np.float32),
+        (bias.astype(np.float64) - correction).astype(np.float32),
+        True,
+    )
 
 
 def _add_model(model, ensemble_weight, config, arrays):
     cfg = ModelConfig.from_json(model.cfg.to_json())
-    state = {key: tensor.detach().cpu().float().numpy().copy() for key, tensor in model.state_dict().items()}
+    state = {
+        key: tensor.detach().cpu().float().numpy().copy()
+        for key, tensor in model.state_dict().items()
+    }
     _validate(cfg, state)
 
     def vector(value):
@@ -86,11 +112,21 @@ def _add_model(model, ensemble_weight, config, arrays):
         return index, vector(bias)
 
     desc = [-1] * 18
-    desc[engine.DIFF], desc[engine.NF], desc[engine.DIN] = int(cfg.feat_diff), cfg.n_feat, cfg.d_in
-    desc[engine.IN_ACT], desc[engine.HEAD_ACT] = ACTIVATIONS[cfg.in_act], ACTIVATIONS[cfg.head_act]
+    desc[engine.DIFF], desc[engine.NF], desc[engine.DIN] = (
+        int(cfg.feat_diff),
+        cfg.n_feat,
+        cfg.d_in,
+    )
+    desc[engine.IN_ACT], desc[engine.HEAD_ACT] = (
+        ACTIVATIONS[cfg.in_act],
+        ACTIVATIONS[cfg.head_act],
+    )
     desc[engine.KIND] = int(cfg.rnn == "lstm")
     desc[engine.START], desc[engine.LAYERS] = len(config["layers"]), cfg.layers
-    desc[engine.MEAN], desc[engine.STD] = vector(state["feat_mean"]), vector(state["feat_std"])
+    desc[engine.MEAN], desc[engine.STD] = (
+        vector(state["feat_mean"]),
+        vector(state["feat_std"]),
+    )
     desc[engine.ALPHAS] = vector(state["ema_alphas"])
     desc[engine.FOLD] = 0
     width = cfg.n_feat
@@ -99,30 +135,61 @@ def _add_model(model, ensemble_weight, config, arrays):
     first_b = "bias" if cfg.d_in else "bias_ih_l0"
     # An unprojected first-layer residual needs standardized features itself.
     if cfg.d_in or not (cfg.residual and cfg.hidden == cfg.n_feat):
-        w, b, folded = _fold_normalisation(state[f"{first_prefix}.{first_w}"], state[f"{first_prefix}.{first_b}"],
-                                          state["feat_mean"], state["feat_std"])
+        w, b, folded = _fold_normalisation(
+            state[f"{first_prefix}.{first_w}"],
+            state[f"{first_prefix}.{first_b}"],
+            state["feat_mean"],
+            state["feat_std"],
+        )
         state[f"{first_prefix}.{first_w}"] = w
         state[f"{first_prefix}.{first_b}"] = b
         desc[engine.FOLD] = int(folded)
     if cfg.d_in:
-        desc[engine.PW], desc[engine.PB] = linear(state["inp.weight"], state["inp.bias"])
+        desc[engine.PW], desc[engine.PB] = linear(
+            state["inp.weight"], state["inp.bias"]
+        )
         width = cfg.d_in
     for layer_index in range(cfg.layers):
         prefix = f"rnns.{layer_index}"
         wi, bi = linear(state[f"{prefix}.weight_ih_l0"], state[f"{prefix}.bias_ih_l0"])
         wh, bh = linear(state[f"{prefix}.weight_hh_l0"], state[f"{prefix}.bias_hh_l0"])
-        config["layers"].append([wi, bi, wh, bh, width, cfg.hidden, int(cfg.residual and width == cfg.hidden)])
+        config["layers"].append(
+            [
+                wi,
+                bi,
+                wh,
+                bh,
+                width,
+                cfg.hidden,
+                int(cfg.residual and width == cfg.hidden),
+            ]
+        )
         width = cfg.hidden
     head = "head1" if cfg.head_hidden else "head"
-    desc[engine.HW], desc[engine.HB] = linear(state[f"{head}.weight"], state[f"{head}.bias"])
+    desc[engine.HW], desc[engine.HB] = linear(
+        state[f"{head}.weight"], state[f"{head}.bias"]
+    )
     if cfg.head_hidden:
-        desc[engine.H2W], desc[engine.H2B] = linear(state["head2.weight"], state["head2.bias"])
+        desc[engine.H2W], desc[engine.H2B] = linear(
+            state["head2.weight"], state["head2.bias"]
+        )
     config["models"].append(json.loads(cfg.to_json()))
     config["members"].append(desc)
     config["mix"].append([ensemble_weight, cfg.out_scale])
     config["max_hidden"] = max(config["max_hidden"], cfg.hidden)
     config["max_ema"] = max(config["max_ema"], len(cfg.ema_alphas))
-    config["workspace_width"] = max(config["workspace_width"], cfg.n_feat, cfg.d_in, 4 * cfg.hidden, cfg.head_hidden)
+    config["workspace_width"] = max(
+        config["workspace_width"], cfg.n_feat, cfg.d_in, 4 * cfg.hidden, cfg.head_hidden
+    )
+
+
+def _select_layout(config, arrays):
+    size = sum(arrays[key].nbytes for key in config["matrices"])
+    config["weight_layout"] = "in_out"
+    if size > LAYOUT_THRESHOLD_BYTES:
+        config["weight_layout"] = "out_in"
+        for key in config["matrices"]:
+            arrays[key] = np.ascontiguousarray(arrays[key].T)
 
 
 def export_submission(models: list[SeqModel], weights: list[float], out_dir):
@@ -135,11 +202,22 @@ def export_submission(models: list[SeqModel], weights: list[float], out_dir):
         raise ValueError("provide one weight for every member of a nonempty ensemble")
     if not np.isfinite(np.asarray(weights, dtype=np.float32)).all():
         raise ValueError("ensemble weights must be finite float32 values")
-    config = {"format_version": 1, "models": [], "members": [], "layers": [], "mix": [],
-              "matrices": [], "vectors": [], "max_hidden": 0, "max_ema": 0, "workspace_width": 2}
+    config = {
+        "format_version": 1,
+        "models": [],
+        "members": [],
+        "layers": [],
+        "mix": [],
+        "matrices": [],
+        "vectors": [],
+        "max_hidden": 0,
+        "max_ema": 0,
+        "workspace_width": 2,
+    }
     arrays = {}
     for model, weight in zip(models, weights):
         _add_model(model, float(weight), config, arrays)
+    _select_layout(config, arrays)
     directory = Path(out_dir)
     names = ("solution.py", "connectome_engine.py", "config.json", "model.npz")
     for name in names:
@@ -156,7 +234,9 @@ def export_submission(models: list[SeqModel], weights: list[float], out_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ckpt", action="append", required=True, type=Path)
-    parser.add_argument("--weights", nargs="+", type=float, help="defaults to equal weights")
+    parser.add_argument(
+        "--weights", nargs="+", type=float, help="defaults to equal weights"
+    )
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     torch.set_num_threads(1)
@@ -167,7 +247,9 @@ def main():
         model = SeqModel(ModelConfig.from_json(checkpoint["config"]))
         model.load_state_dict(checkpoint["state_dict"], strict=True)
         models.append(model)
-    weights = args.weights if args.weights is not None else [1 / len(models)] * len(models)
+    weights = (
+        args.weights if args.weights is not None else [1 / len(models)] * len(models)
+    )
     print(export_submission(models, weights, args.out))
 
 

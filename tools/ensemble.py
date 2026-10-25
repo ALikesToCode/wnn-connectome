@@ -24,7 +24,7 @@ def cached_preds(ckpt: Path, valid: Split, device):
     m = SeqModel(ModelConfig.from_json(ck["config"]))
     m.load_state_dict(ck["state_dict"])
     m = m.to(device)
-    preds, _, _ = predict_split(m, valid, np.arange(valid.n), device)
+    preds, _, _ = predict_split(m, valid, np.arange(valid.n), device, batch=32)
     np.save(cache, preds.astype(np.float16))
     return np.load(cache, mmap_mode="r")
 
@@ -44,7 +44,7 @@ def main():
     valid = Split("valid")
     dev = torch.device("cuda")
     Y = np.asarray(valid.Y)
-    M = np.asarray(valid.M)
+    M = np.array(valid.M)
     M[:, :WARMUP] = False
     sel = M
     selB = np.zeros_like(M)

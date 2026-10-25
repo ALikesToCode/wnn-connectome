@@ -104,7 +104,8 @@ def main():
     ap.add_argument("--loss", default="mse", help="mse | corr | mix")
     ap.add_argument("--weight-ema", type=float, default=0.0, help="Polyak decay per optimizer step")
     ap.add_argument("--holdout", type=int, default=400)
-    ap.add_argument("--train-on-valid", action="store_true", help="add the valid split to training")
+    ap.add_argument("--train-on-valid", default="", help="add valid sequences to training: all | A")
+    ap.add_argument("--valid-repeat", type=int, default=1, help="times each added valid sequence is seen per epoch")
     ap.add_argument("--max-train", type=int, default=0, help="limit training sequences (quick runs)")
     ap.add_argument("--eval-every", type=int, default=1)
     ap.add_argument("--eval-valid", type=int, default=0, help="valid sequences per epoch eval (0 = all)")
@@ -143,7 +144,8 @@ def main():
         tr_idx = tr_idx[:args.max_train]
     sources = [(train, tr_idx)]
     if args.train_on_valid:
-        sources.append((valid, np.arange(valid.n)))
+        vi = np.arange(valid.n) if args.train_on_valid == "all" else np.setdiff1d(np.arange(valid.n), VALID_B)
+        sources.append((valid, np.tile(vi, args.valid_repeat)))
     fit_feature_stats(model, train, tr_idx[:48], device)
 
     rng = np.random.default_rng(args.seed)
@@ -232,12 +234,13 @@ def main():
                 rec.update({f"{tag}valid_wp": rv["wp_mask"], f"{tag}valid_B": rv.get("wp_mask_B"), f"{tag}valid_all": rv["wp_all"],
                             f"{tag}valid_t0": rv["t0_mask"], f"{tag}valid_t1": rv["t1_mask"],
                             f"{tag}hold_all": rh["wp_all"]})
-            score = max(rec.get("valid_wp", -1), rec.get("ema_valid_wp", -1))
+            key = "valid_B" if args.train_on_valid == "A" else "valid_wp"
+            score = max(rec.get(key) or -1, rec.get("ema_" + key) or -1)
             for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):
                 torch.save({"config": cfg.to_json(), "state_dict": m.state_dict()}, out / f"{tag}last.pt")
             if score > best:
                 best = score
-                use = ema_model if rec.get("ema_valid_wp", -1) > rec.get("valid_wp", -1) else model
+                use = ema_model if (rec.get("ema_" + key) or -1) > (rec.get(key) or -1) else model
                 torch.save({"config": cfg.to_json(), "state_dict": use.state_dict(), "rec": rec}, out / "best.pt")
         print(json.dumps(rec), flush=True)
         log.write(json.dumps(rec) + "\n")
