@@ -36,6 +36,12 @@ Takeaways:
 - 5-model average (gru128_rw1, gru128_rw2, lstm128_rw1, lstm128, gru128_s1): valid 0.68525.
 - Targets are not a linear function of future price-like feature changes (r ~0.3-0.39),
   so there is no lagged-target shortcut.
+- Capacity is not the bottleneck: lstm256_do1 (hidden 256, dropout 0.1, lr 1e-3) B 0.67572 vs
+  0.67506-0.67540 for LSTM128.
+- No gain from: auxiliary heads predicting targets at other offsets (B 0.67512 / 0.67542),
+  gamma 0.5 (0.67356), slow-EMA input features (worse), valid half A repeated twice (0.67585).
+- Half-B pairs (0.5/0.5): gru128_vAtm + lstm128_rw1Pf 0.67862, gru128_rw1P3 + lstm128_rw1Pf 0.67814,
+  gru128_rw1P3 + lstm128_rw1 0.67781.
 
 ## Submission plan, 2026-10-26 UTC
 
@@ -44,4 +50,6 @@ Takeaways:
   weights on train) plus every valid sequence weighted by its true mask. No clean local score.
 - A vs B measures whether valid data with true-mask weights helps on test. The half-A version
   (gru128_vAtm) was +0.001 on B.
-- Both exports pass tools/parity.py (max |export - torch| 4.9e-4, the float16 cache precision).
+- C: `gru128_rw2` single (gamma 2, B 0.67374) against gru128_rw1 (gamma 1, LB 0.65376): row weighting
+  transferred 3.5x to the leaderboard, so test whether sharper weighting helps there despite B.
+- All exports pass tools/parity.py (max |export - torch| 4.9e-4, the float16 cache precision).
