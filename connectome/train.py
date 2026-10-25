@@ -116,6 +116,7 @@ def main():
     ap.add_argument("--row-weight", type=float, default=0.0,
                     help="gamma: multiply loss weights by (P + row_floor)^gamma, P = predicted P(is_scored)")
     ap.add_argument("--row-floor", type=float, default=0.05)
+    ap.add_argument("--p-name", default="P", help="row-weight file data/<split>/<name>.npy")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
     mem_frac = args.mem_frac or float(os.environ.get("CONNECTOME_MEM_FRAC", "0"))
@@ -140,7 +141,7 @@ def main():
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
 
-    train, valid = Split("train"), Split("valid")
+    train, valid = Split("train", args.p_name), Split("valid", args.p_name)
     tr_idx, ho_idx = holdout_split(train.n, args.holdout, seed=0)
     if args.max_train:
         tr_idx = tr_idx[:args.max_train]

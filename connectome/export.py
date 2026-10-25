@@ -186,14 +186,71 @@ def _add_model(model, ensemble_weight, config, arrays):
 def _select_layout(config, arrays):
     size = sum(arrays[key].nbytes for key in config["matrices"])
     config["weight_layout"] = "in_out"
-    if size > LAYOUT_THRESHOLD_BYTES:
+    if (
+        size > LAYOUT_THRESHOLD_BYTES
+        or config["weights_dtype"] != "fp32"
+        or config["gate_layout"] == "fused"
+    ):
         config["weight_layout"] = "out_in"
         for key in config["matrices"]:
             arrays[key] = np.ascontiguousarray(arrays[key].T)
 
 
-def export_submission(models: list[SeqModel], weights: list[float], out_dir):
-    """Write float32 parameters, configuration, runtime and solution.py.
+def _fuse_gates(config, arrays):
+    config["matrix_splits"] = [0] * len(config["matrices"])
+    if config["gate_layout"] != "fused":
+        return
+    for member in config["members"]:
+        for index in range(
+            member[engine.START], member[engine.START] + member[engine.LAYERS]
+        ):
+            layer = config["layers"][index]
+            wi, wh = layer[engine.WI], layer[engine.WH]
+            ki, kh = config["matrices"][wi], config["matrices"][wh]
+            arrays[ki] = np.concatenate((arrays[ki], arrays[kh]), axis=1)
+            arrays[kh] = np.empty((0, 0), np.float32)
+            layer[engine.WH] = -1
+            if member[engine.KIND] == 0:
+                config["matrix_splits"][wi] = layer[engine.WIDTH]
+            config["workspace_width"] = max(
+                config["workspace_width"],
+                8 * layer[engine.HIDDEN],
+                layer[engine.WIDTH] + layer[engine.HIDDEN],
+            )
+
+
+def _quantize(config, arrays):
+    dtype = config["weights_dtype"]
+    config["scales"] = []
+    for index, key in enumerate(config["matrices"]):
+        w = arrays[key]
+        scale_key = None
+        if dtype == "bf16":
+            bits = w.view(np.uint32)
+            # Round to nearest, ties to even; truncation creates a signed bias.
+            rounded = bits + np.uint32(0x7FFF) + ((bits >> 16) & 1)
+            arrays[key] = (rounded >> 16).astype(np.uint16)
+            if np.any((arrays[key] & 0x7FFF) == 0x7F80):
+                raise ValueError("bf16 weights overflow; use fp32")
+        elif dtype == "int8":
+            maximum = np.max(np.abs(w), axis=1) if w.size else np.empty(0, np.float32)
+            scale = np.maximum(maximum / np.float32(127), np.finfo(np.float32).tiny)
+            scale_key = f"s{index:04d}"
+            arrays[scale_key] = scale
+            arrays[key] = np.clip(np.rint(w / scale[:, None]), -127, 127).astype(
+                np.int8
+            )
+        config["scales"].append(scale_key)
+
+
+def export_submission(
+    models: list[SeqModel],
+    weights: list[float],
+    out_dir,
+    weights_dtype="fp32",
+    gate_layout="separate",
+):
+    """Write compact/fp32 weights, configuration, runtime and solution.py.
 
     Existing submission files are refused so exports cannot silently replace a
     trained submission. Models and their train/eval/device state are untouched.
@@ -202,8 +259,14 @@ def export_submission(models: list[SeqModel], weights: list[float], out_dir):
         raise ValueError("provide one weight for every member of a nonempty ensemble")
     if not np.isfinite(np.asarray(weights, dtype=np.float32)).all():
         raise ValueError("ensemble weights must be finite float32 values")
+    if weights_dtype not in ("fp32", "bf16", "int8"):
+        raise ValueError("weights_dtype must be fp32, bf16 or int8")
+    if gate_layout not in ("separate", "fused"):
+        raise ValueError("gate_layout must be separate or fused")
     config = {
         "format_version": 1,
+        "weights_dtype": weights_dtype,
+        "gate_layout": gate_layout,
         "models": [],
         "members": [],
         "layers": [],
@@ -218,6 +281,8 @@ def export_submission(models: list[SeqModel], weights: list[float], out_dir):
     for model, weight in zip(models, weights):
         _add_model(model, float(weight), config, arrays)
     _select_layout(config, arrays)
+    _fuse_gates(config, arrays)
+    _quantize(config, arrays)
     directory = Path(out_dir)
     names = ("solution.py", "connectome_engine.py", "config.json", "model.npz")
     for name in names:
@@ -238,6 +303,12 @@ def main():
         "--weights", nargs="+", type=float, help="defaults to equal weights"
     )
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--weights-dtype", choices=("fp32", "bf16", "int8"), default="fp32"
+    )
+    parser.add_argument(
+        "--gate-layout", choices=("separate", "fused"), default="separate"
+    )
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
@@ -250,7 +321,11 @@ def main():
     weights = (
         args.weights if args.weights is not None else [1 / len(models)] * len(models)
     )
-    print(export_submission(models, weights, args.out))
+    print(
+        export_submission(
+            models, weights, args.out, args.weights_dtype, args.gate_layout
+        )
+    )
 
 
 if __name__ == "__main__":

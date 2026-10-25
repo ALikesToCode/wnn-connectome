@@ -49,14 +49,14 @@ class _Array:
 
 
 class Split:
-    def __init__(self, name: str):
+    def __init__(self, name: str, p_name: str = "P"):
         d = ROOT / name
         self.Xa, self.Ya, self.Ma = _Array(d / "X.npy"), _Array(d / "Y.npy"), _Array(d / "M.npy")
         self.X, self.Y, self.M = self.Xa.mm, self.Ya.mm, self.Ma.mm
         self.seq_ix = np.load(d / "seq_ix.npy")
         self.n = self.X.shape[0]
         # optional per-row weights, e.g. P(is_scored) from scripts/mask_model.py
-        self.Pa = _Array(d / "P.npy") if (d / "P.npy").exists() else None
+        self.Pa = _Array(d / f"{p_name}.npy") if (d / f"{p_name}.npy").exists() else None
 
     def batch(self, idx: np.ndarray, pin: bool = False, with_p: bool = False):
         idx = np.sort(np.asarray(idx))

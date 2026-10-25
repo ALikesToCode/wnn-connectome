@@ -48,14 +48,23 @@ def predict(m, split, idx, dev, out=None):
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--all-valid", action="store_true", help="train on every valid sequence (production weights)")
+    ap.add_argument("--hidden", type=int, default=128)
+    ap.add_argument("--epochs", type=int, default=6)
+    ap.add_argument("--out", default="P", help="writes data/<split>/<out>.npy")
+    args = ap.parse_args()
     torch.manual_seed(0)
     dev = torch.device("cuda")
     valid, train = Split("valid"), Split("train")
     a, b = valid_halves(valid.n)
-    cfg = ModelConfig(d_in=128, hidden=128, layers=2, ema_alphas=(0.1, 0.01))
+    if args.all_valid:
+        a = np.arange(valid.n)
+    cfg = ModelConfig(d_in=args.hidden, hidden=args.hidden, layers=2, ema_alphas=(0.1, 0.01))
     m = SeqModel(cfg).to(dev)
     fit_feature_stats(m, valid, a[:32], dev)
-    epochs = 6
+    epochs = args.epochs
     steps = epochs * (len(a) // 64) * (T // 1000)
     opt = torch.optim.AdamW(m.parameters(), lr=2e-3, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=2e-3, total_steps=steps, pct_start=0.05)
@@ -80,9 +89,9 @@ def main():
         lab = np.asarray(valid.M[b])[:, WARMUP:].ravel()
         print(f"epoch {ep} loss {loss.item():.4f} AUC(valid B) {auc(pb[:, WARMUP:].ravel().astype(np.float32), lab):.4f}",
               flush=True)
-    torch.save({"config": cfg.to_json(), "state_dict": m.state_dict()}, "runs/mask_model.pt")
+    torch.save({"config": cfg.to_json(), "state_dict": m.state_dict()}, f"runs/mask_model_{args.out}.pt")
     for name, split in [("valid", valid), ("train", train)]:
-        out = np.lib.format.open_memmap(ROOT / name / "P.npy", "w+", np.float16, (split.n, T))
+        out = np.lib.format.open_memmap(ROOT / name / f"{args.out}.npy", "w+", np.float16, (split.n, T))
         predict(m, split, np.arange(split.n), dev, out=out)
         out.flush()
         print(name, "P written; mean", float(np.asarray(out[::50]).astype(np.float32).mean()), flush=True)

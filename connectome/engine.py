@@ -1,4 +1,4 @@
-"""Submission runtime: float32 streaming inference with one compiled entry point.
+"""Submission runtime: compact weights and float32 streaming state.
 
 Weights use the export-selected contiguous GEMV layout. Hidden recurrent
 state never includes the optional residual connection.
@@ -25,7 +25,6 @@ import numpy as np
 
 try:
     from numba import njit
-    from numba.typed import List
 except Exception as _exc:  # noqa: BLE001 - broken optional installations also use NumPy
     njit = None
     NUMBA_IMPORT_ERROR = str(_exc)
@@ -62,6 +61,7 @@ except ImportError:
     FOLD,
 ) = range(18)
 WI, BI, WH, BH, WIDTH, HIDDEN, RESIDUAL = range(7)
+ALPHA_COUNT, HEAD_WIDTH = 18, 19
 
 
 def _jit(function):
@@ -76,31 +76,98 @@ def _jit(function):
 
 
 @_jit
-def _matvec_blas(x, w, out):
-    np.dot(x, w, out)
+def _matvec_blas(x, w, matrix, parameters, out):
+    start, ni, no = matrix[:3]
+    np.dot(x, w[start : start + ni * no].reshape(ni, no), out)
 
 
 @_jit
-def _matvec_blas_rows(x, w, out):
-    np.dot(w, x, out)
+def _matvec_blas_rows(x, w, matrix, parameters, out):
+    if matrix[4]:
+        _matvec_fused_fp32(x, w, matrix, parameters, out)
+        return
+    start, ni, no = matrix[:3]
+    np.dot(w[start : start + ni * no].reshape(no, ni), x, out)
 
 
 @_jit
-def _matvec_loops(x, w, out):
-    for j in range(w.shape[1]):
+def _matvec_loops(x, w, matrix, parameters, out):
+    start, ni, no = matrix[:3]
+    values = w[start : start + ni * no].reshape(ni, no)
+    for j in range(no):
         acc = np.float32(0)
-        for i in range(w.shape[0]):
-            acc += x[i] * w[i, j]
+        for i in range(ni):
+            acc += x[i] * values[i, j]
         out[j] = acc
 
 
 @_jit
-def _matvec_loops_rows(x, w, out):
-    for j in range(w.shape[0]):
+def _matvec_loops_rows(x, w, matrix, parameters, out):
+    if matrix[4]:
+        _matvec_fused_fp32(x, w, matrix, parameters, out)
+        return
+    start, ni, no = matrix[:3]
+    values = w[start : start + ni * no].reshape(no, ni)
+    for j in range(no):
         acc = np.float32(0)
-        for i in range(w.shape[1]):
-            acc += x[i] * w[j, i]
+        for i in range(ni):
+            acc += x[i] * values[j, i]
         out[j] = acc
+
+
+@_jit
+def _matvec_fused_fp32(x, w, matrix, parameters, out):
+    start, ni, no, _, split = matrix[:5]
+    values = w[start : start + ni * no].reshape(no, ni)
+    for j in range(no):
+        first = np.float32(0)
+        second = np.float32(0)
+        for i in range(split):
+            first += values[j, i] * x[i]
+        for i in range(split, ni):
+            index = np.uint64(i)
+            second += values[j, index] * x[index]
+        out[j], out[no + j] = first, second
+
+
+def _compact_matvec(bfloat):
+    # The closure is a compile-time constant, so there is no dtype branch in
+    # the SIMD reduction. Both storage types accumulate entirely in float32.
+    @_jit
+    def matvec(x, w, matrix, parameters, out):
+        start, ni, no, scale, split = matrix[:5]
+        # A shaped view gives LLVM nonnegative induction indices. Adding a
+        # signed metadata offset to each flat load retains Python negative-index
+        # handling in the reduction and can prevent useful SIMD code generation.
+        values = w[start : start + ni * no].reshape(no, ni)
+        for j in range(no):
+            acc = np.float32(0)
+            end = split if split else ni
+            for i in range(end):
+                raw = values[j, i]
+                if bfloat:
+                    value = np.uint32(np.uint32(raw) << 16).view(np.float32)
+                else:
+                    value = np.float32(raw)
+                acc += value * x[i]
+            out[j] = acc if bfloat else acc * parameters[scale + j]
+            if split:
+                acc = np.float32(0)
+                for i in range(split, ni):
+                    index = np.uint64(i)
+                    raw = values[j, index]
+                    if bfloat:
+                        value = np.uint32(np.uint32(raw) << 16).view(np.float32)
+                    else:
+                        value = np.float32(raw)
+                    acc += value * x[index]
+                out[no + j] = acc if bfloat else acc * parameters[scale + j]
+
+    return matvec
+
+
+_matvec_bf16 = _compact_matvec(True)
+_matvec_int8 = _compact_matvec(False)
 
 
 @_jit
@@ -127,17 +194,24 @@ def _step(
     x,
     reset,
     matvec,
-    members,
-    layers,
+    metadata,
     weights,
-    vectors,
-    mix,
-    hidden,
-    cell,
-    feature_state,
-    work,
-    output,
+    parameters,
+    state,
 ):
+    count, layer_start, matrix_start, nlayer, hsize, nema, workspace = metadata[0, :7]
+    members = metadata[1 : count + 1]
+    layers = metadata[layer_start:matrix_start]
+    matrices = metadata[matrix_start:]
+    pos = nlayer * hsize
+    hidden = state[:pos].reshape(nlayer, hsize)
+    cell = state[pos : 2 * pos].reshape(nlayer, hsize)
+    fstart = 2 * pos
+    fstop = fstart + count * (nema + 1) * 112
+    feature_state = state[fstart:fstop].reshape(count, nema + 1, 112)
+    work = state[fstop : fstop + 7 * workspace].reshape(7, workspace)
+    output = state[-2:]
+    mix = parameters[-2 * count :].reshape(count, 2)
     if reset:
         hidden[:] = np.float32(0)
         cell[:] = np.float32(0)
@@ -145,7 +219,7 @@ def _step(
     for m in range(members.shape[0]):
         desc = members[m]
         f = work[0, : desc[NF]]
-        alphas = vectors[desc[ALPHAS]]
+        alphas = parameters[desc[ALPHAS] : desc[ALPHAS] + desc[ALPHA_COUNT]]
         for j in range(112):
             value = x[j]
             f[j] = value
@@ -165,8 +239,8 @@ def _step(
                 feature_state[m, k + 1, j] = ema
                 f[pos + k * 112 + j] = value - ema
         if not desc[FOLD]:
-            mean = vectors[desc[MEAN]]
-            std = vectors[desc[STD]]
+            mean = parameters[desc[MEAN] : desc[MEAN] + desc[NF]]
+            std = parameters[desc[STD] : desc[STD] + desc[NF]]
             for j in range(f.size):
                 f[j] = (f[j] - mean[j]) / std[j]
         current = 0
@@ -175,8 +249,8 @@ def _step(
             width = desc[DIN]
             current = 1
             u = work[current, :width]
-            matvec(f, weights[desc[PW]], u)
-            bias = vectors[desc[PB]]
+            matvec(f, weights, matrices[desc[PW]], parameters, u)
+            bias = parameters[desc[PB] : desc[PB] + width]
             for j in range(width):
                 u[j] = _activate(u[j] + bias[j], desc[IN_ACT])
         for index in range(desc[START], desc[START] + desc[LAYERS]):
@@ -187,10 +261,21 @@ def _step(
             gh = work[4, :gates]
             old_h = hidden[index, :size]
             u = work[current, :width]
-            matvec(u, weights[layer[WI]], gi)
-            matvec(old_h, weights[layer[WH]], gh)
-            bi = vectors[layer[BI]]
-            bh = vectors[layer[BH]]
+            if layer[WH] < 0:
+                joined = work[6, : width + size]
+                joined[:width], joined[width:] = u, old_h
+                if desc[KIND] == 0:
+                    both = work[3, : 2 * gates]
+                    matvec(joined, weights, matrices[layer[WI]], parameters, both)
+                    gh = both[gates:]
+                else:
+                    matvec(joined, weights, matrices[layer[WI]], parameters, gi)
+                    gh[:] = np.float32(0)
+            else:
+                matvec(u, weights, matrices[layer[WI]], parameters, gi)
+                matvec(old_h, weights, matrices[layer[WH]], parameters, gh)
+            bi = parameters[layer[BI] : layer[BI] + gates]
+            bh = parameters[layer[BH] : layer[BH] + gates]
             destination = 2 if current == 1 else 1
             out = work[destination, :size]
             for j in range(size):
@@ -226,9 +311,9 @@ def _step(
             width = size
         u = work[current, :width]
         if desc[H2W] >= 0:
-            middle = work[5, : vectors[desc[HB]].size]
-            matvec(u, weights[desc[HW]], middle)
-            bias = vectors[desc[HB]]
+            middle = work[5, : desc[HEAD_WIDTH]]
+            matvec(u, weights, matrices[desc[HW]], parameters, middle)
+            bias = parameters[desc[HB] : desc[HB] + middle.size]
             for j in range(middle.size):
                 middle[j] = _activate(middle[j] + bias[j], desc[HEAD_ACT])
             u = middle
@@ -236,12 +321,60 @@ def _step(
         else:
             weight_index, bias_index = desc[HW], desc[HB]
         result = work[6, :2]
-        matvec(u, weights[weight_index], result)
-        bias = vectors[bias_index]
+        matvec(u, weights, matrices[weight_index], parameters, result)
+        bias = parameters[bias_index : bias_index + 2]
         for j in range(2):
             # Keep model scaling separate from ensemble weighting, as in torch.
             prediction = (result[j] + bias[j]) * mix[m, 1]
             output[j] += mix[m, 0] * prediction
+
+
+def _buffers(config, matrices, vectors, scales):
+    """Flatten legacy/export arrays once; the row call unboxes four arrays."""
+    count, nlayer = len(config["members"]), len(config["layers"])
+    matrix_start = 1 + count + nlayer
+    metadata = np.zeros((matrix_start + len(matrices), 20), dtype=np.int64)
+    metadata[0, :7] = (
+        count,
+        count + 1,
+        matrix_start,
+        nlayer,
+        config["max_hidden"],
+        config["max_ema"],
+        config["workspace_width"],
+    )
+    offsets = np.cumsum([0] + [v.size for v in vectors], dtype=np.int64)
+    for m, original in enumerate(config["members"]):
+        desc = metadata[1 + m]
+        desc[:18] = original
+        desc[ALPHA_COUNT] = vectors[desc[ALPHAS]].size
+        desc[HEAD_WIDTH] = vectors[desc[HB]].size
+        for field in (PB, HB, H2B, MEAN, STD, ALPHAS):
+            if desc[field] >= 0:
+                desc[field] = offsets[desc[field]]
+    for index, original in enumerate(config["layers"]):
+        layer = metadata[count + 1 + index]
+        layer[:7] = original
+        layer[BI], layer[BH] = offsets[layer[BI]], offsets[layer[BH]]
+    start, scale_start = 0, int(offsets[-1])
+    for index, (w, scale) in enumerate(zip(matrices, scales)):
+        no, ni = w.shape if config.get("weight_layout") == "out_in" else w.shape[::-1]
+        split = config.get("matrix_splits", [0] * len(matrices))[index]
+        metadata[matrix_start + index, :5] = start, ni, no, scale_start, split
+        start += w.size
+        scale_start += scale.size
+    parameters = np.concatenate(
+        vectors + scales + [np.asarray(config["mix"], np.float32).ravel()]
+    )
+    weights = np.concatenate([w.ravel() for w in matrices])
+    state = np.zeros(
+        2 * nlayer * config["max_hidden"]
+        + count * (config["max_ema"] + 1) * 112
+        + 7 * config["workspace_width"]
+        + 2,
+        dtype=np.float32,
+    )
+    return metadata, weights, parameters, state
 
 
 class Engine:
@@ -256,25 +389,33 @@ class Engine:
                 np.ascontiguousarray(archive[key]) for key in config["matrices"]
             ]
             vectors = [np.ascontiguousarray(archive[key]) for key in config["vectors"]]
+            scales = [
+                np.ascontiguousarray(archive[key]) if key else np.empty(0, np.float32)
+                for key in config.get("scales", [None] * len(matrices))
+            ]
+        dtype = config.get("weights_dtype", "fp32")
+        if dtype not in ("fp32", "bf16", "int8"):
+            raise ValueError("unsupported weight dtype")
+        self.weights_dtype = dtype
+        # The optional NumPy path expands once at initialization, never per row.
+        if njit is None and dtype != "fp32":
+            if dtype == "bf16":
+                matrices = [
+                    (w.astype(np.uint32) << 16).view(np.float32) for w in matrices
+                ]
+            else:
+                matrices = [
+                    w.astype(np.float32) * s[:, None] for w, s in zip(matrices, scales)
+                ]
         self.backend = (
             "numpy" if njit is None else ("numba-blas" if USE_BLAS else "numba-loops")
         )
+        if njit is not None and dtype != "fp32":
+            self.backend = f"numba-{dtype}"
         if njit is None:
             warnings.warn(
                 f"Numba unavailable; using NumPy: {NUMBA_IMPORT_ERROR}", RuntimeWarning
             )
-        else:
-            matrices, vectors = List(matrices), List(vectors)
-        members = np.asarray(config["members"], dtype=np.int64)
-        layers = np.asarray(config["layers"], dtype=np.int64)
-        mix = np.asarray(config["mix"], dtype=np.float32)
-        hidden = np.zeros((len(layers), config["max_hidden"]), dtype=np.float32)
-        cell = np.zeros_like(hidden)
-        feature_state = np.zeros(
-            (len(members), config["max_ema"] + 1, 112), dtype=np.float32
-        )
-        work = np.zeros((7, config["workspace_width"]), dtype=np.float32)
-        self.output = np.zeros(2, dtype=np.float32)
         # The callable is part of the compiled signature/cache key, so a BLAS
         # cache is never reused after SciPy disappears from the environment.
         layout = config.get("weight_layout", "in_out")
@@ -285,19 +426,11 @@ class Engine:
             matvec = _matvec_blas_rows if USE_BLAS else _matvec_loops_rows
         else:
             matvec = _matvec_blas if USE_BLAS else _matvec_loops
-        self.args = (
-            matvec,
-            members,
-            layers,
-            matrices,
-            vectors,
-            mix,
-            hidden,
-            cell,
-            feature_state,
-            work,
-            self.output,
-        )
+        if njit is not None and dtype != "fp32":
+            matvec = _matvec_bf16 if dtype == "bf16" else _matvec_int8
+        buffers = _buffers(config, matrices, vectors, scales)
+        self.args = (matvec, *buffers)
+        self.output = buffers[-1][-2:]
         self.advance = _step
         zero = np.zeros(112, dtype=np.float32)
         try:
@@ -312,11 +445,7 @@ class Engine:
         # first actual row never triggers compilation, including in local tests.
         zero.flags.writeable = False
         self.advance(zero, True, *self.args)
-        hidden.fill(0)
-        cell.fill(0)
-        feature_state.fill(0)
-        work.fill(0)
-        self.output.fill(0)
+        buffers[-1].fill(0)
 
 
 class PredictionModel:
