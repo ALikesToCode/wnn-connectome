@@ -22,8 +22,15 @@ Takeaways:
 
 ## Validation results worth remembering
 
-- Mask model quality matters: P3 (hidden 192, 10 epochs, AUC 0.947 on B) beat P
-  (hidden 128, 6 epochs, AUC 0.941) by +0.0018 on B for the same GRU (gru128_rw1P3 0.67511).
+- Mask model P3 (hidden 192, 10 epochs, AUC 0.947 on B) vs P (hidden 128, 6 epochs, AUC 0.941):
+  +0.0018 on B for the GRU (gru128_rw1P3 0.67511) but -0.0003 for the LSTM (0.67506 vs 0.67540).
+  P4 (hidden 256, 3 layers) only reaches AUC 0.9486.
+- Row-weight exponent: gamma=1 beats gamma=2 on B with P3 (GRU 0.67511 vs 0.67388; LSTM 0.67506
+  vs 0.67281). gamma=2 with P was +0.0004 for the GRU (noise).
+- Adding valid half A to training with the TRUE mask as row weights (gru128_vAtm): B 0.67591
+  (0.67608 at epoch 2) vs 0.67511 without. Adding it unweighted (gru128_vA3) did not help.
+- Per-sequence mask rate ranges 1%-39%; the mask follows a2/a3 and i0 trade activity.
+- Predictions are calibrated across target-scale bins (best per-bin multiplier 0.90-1.0).
 - lstm128_rw1: valid 0.68303, B 0.67540 (best single so far).
 - Dropout and weight decay do not help; adding valid half A to training did not help B.
 - 5-model average (gru128_rw1, gru128_rw2, lstm128_rw1, lstm128, gru128_s1): valid 0.68525.
