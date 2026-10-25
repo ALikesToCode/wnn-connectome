@@ -25,12 +25,16 @@ def weighted_pearson(y: np.ndarray, p: np.ndarray) -> float:
 
 
 @torch.no_grad()
-def predict_split(model, split: Split, idx: np.ndarray, device, batch: int = 128, chunk: int = 4000):
+def predict_split(model, split: Split, idx: np.ndarray, device, batch: int = 128, chunk: int = 1000):
     model.eval()
     preds = np.empty((len(idx), T, 2), np.float32)
+    Y = np.empty((len(idx), T, 2), np.float32)
+    M = np.empty((len(idx), T), bool)
     batches = [np.sort(idx)[i:i + batch] for i in range(0, len(idx), batch)]
     pos = 0
-    for x, _, _ in Prefetcher(split, batches):
+    for x, y, m in Prefetcher(split, batches):
+        Y[pos:pos + len(x)] = y.numpy()
+        M[pos:pos + len(x)] = m.numpy()
         x = x.to(device, non_blocking=True)
         state = None
         outs = []
@@ -40,7 +44,7 @@ def predict_split(model, split: Split, idx: np.ndarray, device, batch: int = 128
         preds[pos:pos + len(x)] = torch.cat(outs, 1).cpu().numpy()
         pos += len(x)
     model.train()
-    return preds
+    return preds, Y, M
 
 
 def score(preds: np.ndarray, Y: np.ndarray, M: np.ndarray | None):
@@ -60,7 +64,5 @@ def score(preds: np.ndarray, Y: np.ndarray, M: np.ndarray | None):
 
 def evaluate(model, split: Split, idx: np.ndarray, device):
     idx = np.sort(idx)
-    preds = predict_split(model, split, idx, device)
-    Y = np.asarray(split.Y[idx])
-    M = np.asarray(split.M[idx])
+    preds, Y, M = predict_split(model, split, idx, device)
     return score(preds, Y, M if M.any() else None)

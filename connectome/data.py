@@ -1,8 +1,14 @@
-"""Sequence batches from the float32 memmaps written by connectome.convert."""
+"""Sequence batches from the float32 .npy files written by connectome.convert.
+
+Whole sequences are read with large parallel pread calls straight into pinned host buffers;
+numpy memmap fancy indexing faults in 4 KB pages and is ~20x slower on a busy machine.
+"""
 from __future__ import annotations
 
+import os
 import queue
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -11,21 +17,57 @@ import torch
 ROOT = Path(__file__).resolve().parents[1] / "data"
 T = 20_000
 WARMUP = 99
+_POOL = ThreadPoolExecutor(8)
+_TORCH_DTYPE = {np.dtype(np.float32).str: torch.float32, np.dtype(np.bool_).str: torch.bool}
+
+
+class _Array:
+    """One .npy file of shape (n_seq, T, ...) read sequence by sequence with pread."""
+
+    def __init__(self, path: Path):
+        self.mm = np.load(path, mmap_mode="r")
+        self.shape, self.dtype = self.mm.shape, self.mm.dtype
+        self.offset = self.mm.offset
+        self.row_bytes = int(np.prod(self.shape[1:])) * self.dtype.itemsize
+        self.fd = os.open(path, os.O_RDONLY)
+
+    def read_into(self, out: np.ndarray, idx: np.ndarray):
+        """out: (len(idx), *shape[1:]) C-contiguous."""
+        def one(j):
+            mv = memoryview(out[j]).cast("B")
+            pos, start = 0, self.offset + int(idx[j]) * self.row_bytes
+            while pos < self.row_bytes:
+                n = os.preadv(self.fd, [mv[pos:]], start + pos)
+                if n <= 0:
+                    raise IOError("short read")
+                pos += n
+        list(_POOL.map(one, range(len(idx))))
+
+    def __getitem__(self, item):
+        return self.mm[item]
 
 
 class Split:
     def __init__(self, name: str):
         d = ROOT / name
-        self.X = np.load(d / "X.npy", mmap_mode="r")
-        self.Y = np.load(d / "Y.npy", mmap_mode="r")
-        self.M = np.load(d / "M.npy", mmap_mode="r")
+        self.Xa, self.Ya, self.Ma = _Array(d / "X.npy"), _Array(d / "Y.npy"), _Array(d / "M.npy")
+        self.X, self.Y, self.M = self.Xa.mm, self.Ya.mm, self.Ma.mm
         self.seq_ix = np.load(d / "seq_ix.npy")
         self.n = self.X.shape[0]
 
-    def batch(self, idx: np.ndarray):
-        idx = np.sort(idx)
-        return (np.ascontiguousarray(self.X[idx]), np.ascontiguousarray(self.Y[idx]),
-                np.ascontiguousarray(self.M[idx]))
+    def batch(self, idx: np.ndarray, pin: bool = False):
+        idx = np.sort(np.asarray(idx))
+        outs = []
+        for arr in (self.Xa, self.Ya, self.Ma):
+            shape = (len(idx), *arr.shape[1:])
+            if pin:
+                t = torch.empty(shape, dtype=_TORCH_DTYPE[arr.dtype.str], pin_memory=True)
+                buf = t.numpy()
+            else:
+                t, buf = None, np.empty(shape, arr.dtype)
+            arr.read_into(buf, idx)
+            outs.append(t if pin else buf)
+        return tuple(outs)
 
 
 def holdout_split(n: int, n_hold: int, seed: int = 0):
@@ -45,9 +87,7 @@ class Prefetcher:
 
     def _run(self):
         for idx in self.batches:
-            x, y, m = self.split.batch(idx)
-            self.q.put((torch.from_numpy(x).pin_memory(), torch.from_numpy(y).pin_memory(),
-                        torch.from_numpy(m).pin_memory()))
+            self.q.put(self.split.batch(idx, pin=True))
         self.q.put(None)
 
     def __iter__(self):
