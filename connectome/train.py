@@ -1,0 +1,235 @@
+"""Train a SeqModel on whole sequences with truncated BPTT and carried state.
+
+uv run python -m connectome.train --name gru128 --hidden 128 --d-in 128 --epochs 6
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import math
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from connectome.data import WARMUP, Prefetcher, Split, T, holdout_split
+from connectome.metric import evaluate
+from connectome.model import ModelConfig, SeqModel
+
+RUNS = Path(__file__).resolve().parents[1] / "runs"
+
+
+def detach(state):
+    fstate, hs = state
+    fstate = tuple(s.detach() for s in fstate)
+    out = []
+    for h in hs:
+        out.append(tuple(t.detach() for t in h) if isinstance(h, tuple) else h.detach())
+    return fstate, out
+
+
+def weighted_mse(pred, y, row_w=None):
+    """Mean over targets of sum(w (p - y)^2) / sum(w), with w = |clip(y)| (the metric's weights)."""
+    yc = y.clamp(-2, 2)
+    w = yc.abs()
+    if row_w is not None:
+        w = w * row_w
+    return ((w * (pred - yc) ** 2).sum((0, 1)) / w.sum((0, 1)).clamp_min(1e-6)).mean()
+
+
+def weighted_corr_loss(pred, y):
+    yc = y.clamp(-2, 2)
+    p = pred.clamp(-2, 2)
+    w = yc.abs()
+    W = w.sum((0, 1)).clamp_min(1e-6)
+    my = (w * yc).sum((0, 1)) / W
+    mp = (w * p).sum((0, 1)) / W
+    cov = (w * (yc - my) * (p - mp)).sum((0, 1)) / W
+    vy = (w * (yc - my) ** 2).sum((0, 1)) / W
+    vp = (w * (p - mp) ** 2).sum((0, 1)) / W
+    return -(cov / (vy * vp + 1e-12).sqrt()).mean()
+
+
+@torch.no_grad()
+def fit_feature_stats(model: SeqModel, split: Split, idx: np.ndarray, device):
+    x = torch.from_numpy(split.batch(idx)[0]).to(device)
+    feats = []
+    state = None
+    for s in range(0, T, 2000):
+        xc = x[:, s:s + 2000]
+        if state is None:
+            fstate = model.init_feat_state(xc[:, 0])
+        f, fstate = model.features(xc, fstate)
+        state = fstate
+        feats.append(f.reshape(-1, f.shape[-1]).double())
+    f = torch.cat(feats)
+    model.feat_mean.copy_(f.mean(0).float())
+    model.feat_std.copy_(f.std(0).clamp_min(1e-4).float())
+
+
+def git_sha():
+    try:
+        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=RUNS.parent,
+                                       stderr=subprocess.DEVNULL).decode().strip()
+    except Exception:
+        return "none"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--rnn", default="gru")
+    ap.add_argument("--hidden", type=int, default=128)
+    ap.add_argument("--d-in", type=int, default=128)
+    ap.add_argument("--layers", type=int, default=2)
+    ap.add_argument("--in-act", default="silu")
+    ap.add_argument("--residual", action="store_true")
+    ap.add_argument("--head-hidden", type=int, default=0)
+    ap.add_argument("--no-diff", action="store_true")
+    ap.add_argument("--ema", default="", help="comma-separated EMA alphas, e.g. 0.1,0.01")
+    ap.add_argument("--epochs", type=int, default=6)
+    ap.add_argument("--batch", type=int, default=128)
+    ap.add_argument("--chunk", type=int, default=1000)
+    ap.add_argument("--lr", type=float, default=2e-3)
+    ap.add_argument("--wd", type=float, default=1e-4)
+    ap.add_argument("--warmup-frac", type=float, default=0.03)
+    ap.add_argument("--clip", type=float, default=1.0)
+    ap.add_argument("--loss", default="mse", help="mse | corr | mix")
+    ap.add_argument("--weight-ema", type=float, default=0.0, help="Polyak decay per optimizer step")
+    ap.add_argument("--holdout", type=int, default=400)
+    ap.add_argument("--train-on-valid", action="store_true", help="add the valid split to training")
+    ap.add_argument("--max-train", type=int, default=0, help="limit training sequences (quick runs)")
+    ap.add_argument("--eval-every", type=int, default=1)
+    ap.add_argument("--eval-valid", type=int, default=0, help="valid sequences per epoch eval (0 = all)")
+    ap.add_argument("--amp", default="none", help="none | bf16 | fp16")
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args()
+
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    device = torch.device("cuda")
+    out = RUNS / args.name
+    out.mkdir(parents=True, exist_ok=True)
+
+    cfg = ModelConfig(
+        feat_diff=not args.no_diff,
+        ema_alphas=tuple(float(a) for a in args.ema.split(",") if a),
+        d_in=args.d_in, in_act=args.in_act, rnn=args.rnn, hidden=args.hidden,
+        layers=args.layers, residual=args.residual, head_hidden=args.head_hidden,
+    )
+    model = SeqModel(cfg).to(device)
+    n_params = sum(p.numel() for p in model.parameters())
+
+    train, valid = Split("train"), Split("valid")
+    tr_idx, ho_idx = holdout_split(train.n, args.holdout, seed=0)
+    if args.max_train:
+        tr_idx = tr_idx[:args.max_train]
+    sources = [(train, tr_idx)]
+    if args.train_on_valid:
+        sources.append((valid, np.arange(valid.n)))
+    fit_feature_stats(model, train, tr_idx[:48], device)
+
+    rng = np.random.default_rng(args.seed)
+    n_seq = sum(len(i) for _, i in sources)
+    batches_per_epoch = n_seq // args.batch
+    chunks = math.ceil(T / args.chunk)
+    total_steps = args.epochs * batches_per_epoch * chunks
+    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.wd, betas=(0.9, 0.99))
+    warm = max(1, int(total_steps * args.warmup_frac))
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt, lambda s: min(1.0, (s + 1) / warm) * 0.5 * (1 + math.cos(math.pi * min(1.0, s / total_steps))))
+    ema_model = copy.deepcopy(model).eval() if args.weight_ema else None
+    amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16}.get(args.amp)
+
+    meta = dict(args=vars(args), config=json.loads(cfg.to_json()), params=n_params, git=git_sha(),
+                n_train=int(n_seq), holdout=ho_idx.tolist()[:10])
+    (out / "meta.json").write_text(json.dumps(meta, indent=1))
+    log = open(out / "log.jsonl", "a")
+    print(f"{args.name}: {n_params} params, {n_seq} train seqs, {total_steps} steps", flush=True)
+
+    step = 0
+    best = -1.0
+    for epoch in range(args.epochs):
+        model.train()
+        jobs = []
+        for split, idx in sources:
+            perm = rng.permutation(idx)
+            jobs += [(split, perm[i:i + args.batch]) for i in range(0, len(perm) - args.batch + 1, args.batch)]
+        order = rng.permutation(len(jobs))
+        t0 = time.time()
+        run_loss = 0.0
+        n_loss = 0
+        # one prefetcher per split, interleaved in a random order
+        per_split = {}
+        for j in order:
+            per_split.setdefault(id(jobs[j][0]), (jobs[j][0], []))[1].append(jobs[j][1])
+        iters = {k: iter(Prefetcher(s, b)) for k, (s, b) in per_split.items()}
+        seq_order = [id(jobs[j][0]) for j in order]
+        for bi, key in enumerate(seq_order):
+            x, y, _ = next(iters[key])
+            x = x.to(device, non_blocking=True)
+            y = y.to(device, non_blocking=True)
+            state = None
+            for s in range(0, T, args.chunk):
+                xc, yc = x[:, s:s + args.chunk], y[:, s:s + args.chunk]
+                with torch.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
+                    pred, state = model(xc, state)
+                pred = pred.float()
+                lo = max(0, WARMUP - s)
+                if lo >= xc.shape[1]:
+                    state = detach(state)
+                    continue
+                p, yy = pred[:, lo:], yc[:, lo:]
+                if args.loss == "mse":
+                    loss = weighted_mse(p, yy)
+                elif args.loss == "corr":
+                    loss = weighted_corr_loss(p, yy)
+                else:
+                    loss = weighted_mse(p, yy) + weighted_corr_loss(p, yy)
+                opt.zero_grad(set_to_none=True)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), args.clip)
+                opt.step()
+                sched.step()
+                step += 1
+                if ema_model is not None:
+                    with torch.no_grad():
+                        d = min(args.weight_ema, (1 + step) / (10 + step))
+                        for pe, pm in zip(ema_model.parameters(), model.parameters()):
+                            pe.lerp_(pm, 1 - d)
+                state = detach(state)
+                run_loss += loss.item()
+                n_loss += 1
+            if bi % 10 == 0:
+                print(f"ep {epoch} batch {bi}/{len(seq_order)} loss {run_loss / max(1, n_loss):.5f} "
+                      f"lr {sched.get_last_lr()[0]:.2e} {time.time() - t0:.0f}s", flush=True)
+        rec = dict(epoch=epoch, train_loss=run_loss / max(1, n_loss), secs=time.time() - t0)
+        if (epoch + 1) % args.eval_every == 0 or epoch == args.epochs - 1:
+            for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):
+                vidx = np.arange(valid.n) if not args.eval_valid else np.arange(args.eval_valid)
+                rv = evaluate(m, valid, vidx, device)
+                rh = evaluate(m, train, ho_idx, device)
+                rec.update({f"{tag}valid_wp": rv["wp_mask"], f"{tag}valid_all": rv["wp_all"],
+                            f"{tag}valid_t0": rv["t0_mask"], f"{tag}valid_t1": rv["t1_mask"],
+                            f"{tag}hold_all": rh["wp_all"]})
+            score = max(rec.get("valid_wp", -1), rec.get("ema_valid_wp", -1))
+            for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):
+                torch.save({"config": cfg.to_json(), "state_dict": m.state_dict()}, out / f"{tag}last.pt")
+            if score > best:
+                best = score
+                use = ema_model if rec.get("ema_valid_wp", -1) > rec.get("valid_wp", -1) else model
+                torch.save({"config": cfg.to_json(), "state_dict": use.state_dict(), "rec": rec}, out / "best.pt")
+        print(json.dumps(rec), flush=True)
+        log.write(json.dumps(rec) + "\n")
+        log.flush()
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("OMP_NUM_THREADS", "4")
+    main()

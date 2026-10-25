@@ -1,0 +1,159 @@
+"""Stateful sequence model trained on GPU and run step by step on CPU at test time.
+
+Per step t, with x_t the 112 raw features:
+
+    f_t = [x_t, x_t - x_{t-1}, x_t - ema_a1(x)_t, ...]     (causal feature transform)
+    u_t = act_in(W_in ((f_t - mean) / std) + b_in)          (input projection; skipped if d_in == 0)
+    h^1_t = RNN_1(u_t, h^1_{t-1}),  h^l_t = RNN_l(h^{l-1}_t, h^l_{t-1}) (+ h^{l-1}_t if residual)
+    y_t = head(h^L_t)                                       (linear, or Linear-act-Linear)
+
+The first row of a sequence has x_{t-1} = x_t (diff 0) and ema = x_t. ema_a(x)_t =
+ema_{t-1} + a (x_t - ema_{t-1}). RNN cells follow torch.nn.GRU / torch.nn.LSTM exactly.
+"""
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import asdict, dataclass, field
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+N_FEATURES = 112
+
+
+@dataclass
+class ModelConfig:
+    feat_diff: bool = True
+    ema_alphas: tuple[float, ...] = ()
+    d_in: int = 128
+    in_act: str = "silu"          # none | relu | silu | tanh
+    rnn: str = "gru"              # gru | lstm
+    hidden: int = 128
+    layers: int = 2
+    residual: bool = False
+    head_hidden: int = 0
+    head_act: str = "silu"
+    out_scale: float = 1.0        # multiplies the head output (kept fixed, not learned)
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def n_feat(self) -> int:
+        return N_FEATURES * (1 + int(self.feat_diff) + len(self.ema_alphas))
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self))
+
+    @classmethod
+    def from_json(cls, s: str) -> "ModelConfig":
+        d = json.loads(s)
+        d["ema_alphas"] = tuple(d.get("ema_alphas", ()))
+        return cls(**d)
+
+
+def act(name: str, x: torch.Tensor) -> torch.Tensor:
+    if name == "none":
+        return x
+    if name == "relu":
+        return F.relu(x)
+    if name == "silu":
+        return F.silu(x)
+    if name == "tanh":
+        return torch.tanh(x)
+    raise ValueError(name)
+
+
+class SeqModel(nn.Module):
+    def __init__(self, cfg: ModelConfig):
+        super().__init__()
+        self.cfg = cfg
+        nf = cfg.n_feat
+        self.register_buffer("feat_mean", torch.zeros(nf))
+        self.register_buffer("feat_std", torch.ones(nf))
+        self.register_buffer("ema_alphas", torch.tensor(list(cfg.ema_alphas), dtype=torch.float32))
+        width = nf
+        if cfg.d_in:
+            self.inp = nn.Linear(nf, cfg.d_in)
+            width = cfg.d_in
+        rnn_cls = nn.GRU if cfg.rnn == "gru" else nn.LSTM
+        self.rnns = nn.ModuleList()
+        for _ in range(cfg.layers):
+            self.rnns.append(rnn_cls(width, cfg.hidden, batch_first=True))
+            width = cfg.hidden
+        if cfg.head_hidden:
+            self.head1 = nn.Linear(width, cfg.head_hidden)
+            self.head2 = nn.Linear(cfg.head_hidden, 2)
+        else:
+            self.head = nn.Linear(width, 2)
+
+    # ---- causal feature transform -------------------------------------------------
+    def init_feat_state(self, x0: torch.Tensor):
+        """x0: (B, 112) first row. Returns (x_prev, ema (B, K, 112))."""
+        k = len(self.cfg.ema_alphas)
+        return x0.clone(), x0.unsqueeze(1).expand(-1, k, -1).clone()
+
+    def features(self, x: torch.Tensor, fstate):
+        """x: (B, T, 112). Returns f (B, T, n_feat) and the new feature state."""
+        x_prev, ema = fstate
+        parts = [x]
+        if self.cfg.feat_diff:
+            prev = torch.cat([x_prev.unsqueeze(1), x[:, :-1]], dim=1)
+            parts.append(x - prev)
+        new_ema = ema
+        if len(self.cfg.ema_alphas):
+            emas = ema_scan(x, ema, self.ema_alphas)            # (B, T, K, 112)
+            parts.extend((x.unsqueeze(2) - emas).unbind(2))
+            new_ema = emas[:, -1]
+        return torch.cat(parts, dim=-1), (x[:, -1].clone(), new_ema)
+
+    # ---- forward over a chunk ---------------------------------------------------
+    def forward(self, x: torch.Tensor, state=None):
+        """x: (B, T, 112). state = (feature state, [rnn states]) or None at sequence start."""
+        if state is None:
+            fstate, hs = self.init_feat_state(x[:, 0]), [None] * len(self.rnns)
+        else:
+            fstate, hs = state
+        f, fstate = self.features(x, fstate)
+        u = (f - self.feat_mean) / self.feat_std
+        if self.cfg.d_in:
+            u = act(self.cfg.in_act, self.inp(u))
+        new_hs = []
+        for rnn, h in zip(self.rnns, hs):
+            out, h = rnn(u, h)
+            u = out + u if (self.cfg.residual and out.shape[-1] == u.shape[-1]) else out
+            new_hs.append(h)
+        if self.cfg.head_hidden:
+            y = self.head2(act(self.cfg.head_act, self.head1(u)))
+        else:
+            y = self.head(u)
+        return y * self.cfg.out_scale, (fstate, new_hs)
+
+
+def ema_scan(x: torch.Tensor, ema0: torch.Tensor, alphas: torch.Tensor) -> torch.Tensor:
+    """EMA over time for several decay rates. x (B, T, D), ema0 (B, K, D) -> (B, T, K, D).
+
+    ema_t = (1 - a) ema_{t-1} + a x_t, computed in closed form with cumulative sums in
+    float64 over blocks so it stays exact enough for T up to a few thousand.
+    """
+    B, T, D = x.shape
+    out = []
+    for k in range(alphas.numel()):
+        a = float(alphas[k])
+        e = ema0[:, k]
+        res = torch.empty(B, T, D, device=x.device, dtype=x.dtype)
+        # keep (1-a)^-block well inside float64 range
+        block = max(4, min(256, int(150 / max(1e-12, -math.log10(1 - a)))))
+        for s in range(0, T, block):
+            xb = x[:, s:s + block].double()
+            n = xb.shape[1]
+            p = torch.arange(1, n + 1, device=x.device, dtype=torch.float64)
+            decay = (1 - a) ** p                                   # (n,)
+            # ema_{s+j} = (1-a)^{j+1} e + a * sum_{i<=j} (1-a)^{j-i} x_{s+i}
+            w = (1 - a) ** (-p + 1)                                # (n,) = (1-a)^{-(i)} for i=0..n-1
+            cs = torch.cumsum(xb * w.view(1, n, 1), dim=1)
+            eb = decay.view(1, n, 1) * e.double().unsqueeze(1) + a * cs * ((1 - a) ** (p - 1)).view(1, n, 1)
+            res[:, s:s + n] = eb.to(x.dtype)
+            e = res[:, s + n - 1]
+        out.append(res)
+    return torch.stack(out, dim=2)
