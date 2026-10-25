@@ -114,8 +114,9 @@ def main():
     ap.add_argument("--row-floor", type=float, default=0.05)
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
-    if args.mem_frac:
-        torch.cuda.set_per_process_memory_fraction(args.mem_frac)
+    mem_frac = args.mem_frac or float(os.environ.get("CONNECTOME_MEM_FRAC", "0"))
+    if mem_frac:
+        torch.cuda.set_per_process_memory_fraction(mem_frac)
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
