@@ -130,6 +130,8 @@ def main():
     ap.add_argument("--distill-alpha", type=float, default=0.5, help="target = a * teacher + (1 - a) * y")
     ap.add_argument("--valid-true-mask", action="store_true",
                     help="for valid sequences in training, weight rows by the true is_scored mask instead of P")
+    ap.add_argument("--init", default="", help="start from this checkpoint's weights and feature stats (fine-tuning)")
+    ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
     aux_offsets = [int(v) for v in args.aux.split(",")] if args.aux else []
@@ -167,11 +169,14 @@ def main():
     if args.bag_frac:
         rb = np.random.default_rng(1000 + args.bag_seed)
         tr_idx = np.sort(rb.choice(tr_idx, int(len(tr_idx) * args.bag_frac), replace=False))
-    sources = [(train, tr_idx)]
+    sources = [] if args.no_train_data else [(train, tr_idx)]
     if args.train_on_valid:
         vi = np.arange(valid.n) if args.train_on_valid == "all" else np.setdiff1d(np.arange(valid.n), VALID_B)
         sources.append((valid, np.tile(vi, args.valid_repeat)))
-    fit_feature_stats(model, train, tr_idx[:48], device)
+    if args.init:
+        model.load_state_dict(torch.load(args.init, weights_only=False, map_location=device)["state_dict"])
+    else:
+        fit_feature_stats(model, train, tr_idx[:48], device)
 
     rng = np.random.default_rng(args.seed)
     n_seq = sum(len(i) for _, i in sources)
