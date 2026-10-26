@@ -114,6 +114,12 @@ Takeaways:
 - 3 epochs instead of 4 (gru128_e3): B 0.67543 vs 0.67511, with a lower train-holdout score (0.4491 vs
   0.4513). Less train-period fit, same transfer.
 
+- Advisor ideas tested (Codex gpt-6-astra review, 2026-10-26): zero row-weight floor with the true mask during
+  fine-tuning (unscored rows otherwise hold ~1/3 of the weight mass): GRU 0.67951 vs 0.67941, LSTM 0.67919
+  vs 0.67909 (noise). WiSE-FT style interpolation of fine-tuned and base weights: 50% 0.67896, 75% 0.67925,
+  100% 0.67941; no gain on B (which shares a period with A, so robustness to a new period is untested).
+- gru128_e5: peak 0.67481 at epoch 4 of 5, then 0.67337. 3-4 epochs is the right length.
+
 ## Submission plan, 2026-10-27 UTC
 
 Singles only, at most two scoring at once. All exports pass tools/parity.py (max diff 4.9e-4).
