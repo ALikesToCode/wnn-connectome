@@ -29,13 +29,19 @@ def valid_halves(n):
     return np.sort(perm[: n // 2]), np.sort(perm[n // 2:])
 
 
+def look(x, k):
+    """Shift inputs forward by k rows, so the causal model's state at row t has seen rows up to t + k.
+    Training weights do not have to be causal; the deployed target model stays causal."""
+    return x if not k else torch.cat([x[:, k:], x[:, -1:].expand(-1, k, -1)], 1)
+
+
 @torch.no_grad()
-def predict(m, split, idx, dev, out=None):
+def predict(m, split, idx, dev, out=None, k=0):
     m.eval()
     res = []
     for b, (x, _, _) in zip(range(10**9), Prefetcher(split, [idx[i:i + 128] for i in range(0, len(idx), 128)])):
         st, outs = None, []
-        x = x.to(dev)
+        x = look(x.to(dev), k)
         for s in range(0, T, 1000):
             o, st = m(x[:, s:s + 1000], st)
             outs.append(torch.sigmoid(o[..., 0].float()))
@@ -55,6 +61,7 @@ def main():
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--layers", type=int, default=2)
     ap.add_argument("--lr", type=float, default=2e-3)
+    ap.add_argument("--lookahead", type=int, default=0, help="rows of future input the mask model may see")
     ap.add_argument("--out", default="P", help="writes data/<split>/<out>.npy")
     args = ap.parse_args()
     torch.manual_seed(0)
@@ -75,7 +82,7 @@ def main():
         m.train()
         perm = rng.permutation(a)
         for x, _, mk in Prefetcher(valid, [np.sort(perm[i:i + 64]) for i in range(0, len(a) - 63, 64)]):
-            x, mk = x.to(dev), mk.to(dev).float()
+            x, mk = look(x.to(dev), args.lookahead), mk.to(dev).float()
             st = None
             for s in range(0, T, 1000):
                 o, st = m(x[:, s:s + 1000], st)
@@ -87,14 +94,14 @@ def main():
                 opt.step()
                 sched.step()
                 st = detach(st)
-        pb = predict(m, valid, b, dev)
+        pb = predict(m, valid, b, dev, k=args.lookahead)
         lab = np.asarray(valid.M[b])[:, WARMUP:].ravel()
         print(f"epoch {ep} loss {loss.item():.4f} AUC(valid B) {auc(pb[:, WARMUP:].ravel().astype(np.float32), lab):.4f}",
               flush=True)
     torch.save({"config": cfg.to_json(), "state_dict": m.state_dict()}, f"runs/mask_model_{args.out}.pt")
     for name, split in [("valid", valid), ("train", train)]:
         out = np.lib.format.open_memmap(ROOT / name / f"{args.out}.npy", "w+", np.float16, (split.n, T))
-        predict(m, split, np.arange(split.n), dev, out=out)
+        predict(m, split, np.arange(split.n), dev, out=out, k=args.lookahead)
         out.flush()
         print(name, "P written; mean", float(np.asarray(out[::50]).astype(np.float32).mean()), flush=True)
     json.dump({"valid_A": a.tolist(), "valid_B": b.tolist()}, open("runs/mask_halves.json", "w"))
