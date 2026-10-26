@@ -15,6 +15,9 @@ score (0.617052) exactly.
 | 2026-10-25 | ens gru128_rw1 + lstm128 (0.5/0.5) | 0.68376 | | 0.65578 | 50m26s |
 | 2026-10-26 | gru128_rw2 (gamma 2) | 0.68070 | 0.67374 | 0.65268 | 25m41s |
 | 2026-10-26 | lstm128_kd10 (student of T5) | 0.68510 | 0.67791 | 0.65578 | 34m57s |
+| 2026-10-26 | ens_gruP3_lstmPf (pair, train only) | 0.68503 | 0.67814 | TIMEOUT | 61m57s |
+| 2026-10-26 | ens_fin_rw1 (pair, train + valid) | | | TIMEOUT | 61m57s |
+| 2026-10-26 | lstm128_kd12fin (student of T12, train + valid) | | 0.67841* | 0.65659 | 34m22s |
 
 Takeaways:
 - Row weighting by P(is_scored) moved the leaderboard 3.5x more than validation
@@ -24,7 +27,9 @@ Takeaways:
 - gamma 2 vs gamma 1 on the leaderboard: -0.0011, the same direction and size as on B. The 3.5x
   transfer of the original row weighting does not extend to tuning gamma.
 - The distilled LSTM128 alone equals yesterday's two-model ensemble on the leaderboard (0.65578).
-- The scorer runs at most two of our submissions at a time; later ones wait in PENDING.
+- Our submissions run concurrently on the scorer and slow each other down. Both GRU128+LSTM128 pairs
+  (50m26s when run alone on 2026-10-25) TIMED OUT at 61m57s while running alongside each other and
+  a single. Never submit anything over ~40 min alone-time; with students, singles are enough.
 - The LSTM single took 34m57s on the scorer (local 28 us/row) while the GRU single took 25m41s
   (local 23 us/row). Pairs may approach the 60 min limit; prefer single students.
 
