@@ -110,7 +110,7 @@ def main():
     ap.add_argument("--loss", default="mse", help="mse | corr | mix")
     ap.add_argument("--weight-ema", type=float, default=0.0, help="Polyak decay per optimizer step")
     ap.add_argument("--holdout", type=int, default=400)
-    ap.add_argument("--train-on-valid", default="", help="add valid sequences to training: all | A")
+    ap.add_argument("--train-on-valid", default="", help="add valid sequences to training: all | A | B")
     ap.add_argument("--valid-repeat", type=int, default=1, help="times each added valid sequence is seen per epoch")
     ap.add_argument("--max-train", type=int, default=0, help="limit training sequences (quick runs)")
     ap.add_argument("--bag-frac", type=float, default=0.0, help="train on a random fraction of train sequences")
@@ -174,7 +174,8 @@ def main():
         tr_idx = np.sort(rb.choice(tr_idx, int(len(tr_idx) * args.bag_frac), replace=False))
     sources = [] if args.no_train_data else [(train, tr_idx)]
     if args.train_on_valid:
-        vi = np.arange(valid.n) if args.train_on_valid == "all" else np.setdiff1d(np.arange(valid.n), VALID_B)
+        vi = {"all": np.arange(valid.n), "B": VALID_B}.get(args.train_on_valid,
+                                                           np.setdiff1d(np.arange(valid.n), VALID_B))
         sources.append((valid, np.tile(vi, args.valid_repeat)))
     if args.init:
         model.load_state_dict(torch.load(args.init, weights_only=False, map_location=device)["state_dict"])
