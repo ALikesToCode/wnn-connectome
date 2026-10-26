@@ -119,7 +119,8 @@ def main():
     n_params = sum(p.numel() for p in model.parameters())
     print(f"{args.name}: {n_params} params, receptive field {rf} rows", flush=True)
     cfg = dict(channels=args.channels, kernel=args.kernel, dilations=list(dil))
-    (out / "meta.json").write_text(json.dumps(dict(args=vars(args), config=cfg, params=n_params), indent=1))
+    if args.epochs:     # --epochs 0 --write-teacher NAME only writes predictions from an existing best.pt
+        (out / "meta.json").write_text(json.dumps(dict(args=vars(args), config=cfg, params=n_params), indent=1))
 
     rng = np.random.default_rng(args.seed)
     steps_per_epoch = len(tr_idx) // args.batch
