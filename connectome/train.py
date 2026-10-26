@@ -61,6 +61,31 @@ def weighted_corr_loss(pred, y):
 
 
 @torch.no_grad()
+def densify(x, y, extras, rmax):
+    """Event-density augmentation: per sequence, drop a random share r ~ U(0, rmax) of post-warm-up rows
+    where no i0 price column changes, so the sequence looks like a period with denser i0 events. Targets
+    only change on i0 price events, so every kept row keeps its own exact target. The shortened sequence is
+    padded at the end with its last row and y = 0, which carries zero loss weight (w = |y|)."""
+    B_, T_, _ = x.shape
+    ev = torch.ones(B_, T_, dtype=torch.bool, device=x.device)
+    ev[:, 1:] = (x[:, 1:, :22] != x[:, :-1, :22]).any(-1)
+    ev[:, :WARMUP] = True
+    keep = ev | (torch.rand(B_, T_, device=x.device) >= torch.rand(B_, 1, device=x.device) * rmax)
+    xo, yo = x.clone(), torch.zeros_like(y)
+    eo = [None if e is None else torch.zeros_like(e) for e in extras]
+    for b in range(B_):
+        idx = keep[b].nonzero().squeeze(1)
+        n = len(idx)
+        xo[b, :n] = x[b, idx]
+        xo[b, n:] = x[b, idx[-1]]
+        yo[b, :n] = y[b, idx]
+        for e, o in zip(extras, eo):
+            if e is not None:
+                o[b, :n] = e[b, idx]
+    return xo, yo, eo
+
+
+@torch.no_grad()
 def fit_feature_stats(model: SeqModel, split: Split, idx: np.ndarray, device):
     x = torch.from_numpy(split.batch(idx)[0]).to(device)
     feats = []
@@ -99,6 +124,8 @@ def main():
     ap.add_argument("--dropout", type=float, default=0.0, help="dropout on each RNN layer input (training only)")
     ap.add_argument("--aug-scale", type=float, default=0.0, help="per-sequence, per-feature multiplicative jitter (std)")
     ap.add_argument("--aug-shift", type=float, default=0.0, help="per-sequence, per-feature additive jitter (std)")
+    ap.add_argument("--dens-drop", type=float, default=0.0,
+                    help="event-density augmentation on train sequences: drop up to this share of non-i0-event rows")
     ap.add_argument("--ema", default="", help="comma-separated EMA alphas, e.g. 0.1,0.01")
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--batch", type=int, default=128)
@@ -245,6 +272,10 @@ def main():
                 if args.valid_true_mask and per_split[key][0] is valid:
                     pr = mtrue.to(device, non_blocking=True).float()
                 rw = (pr + args.row_floor) ** args.row_weight
+            if args.dens_drop and per_split[key][0] is train:
+                x, y, (rw_, tgt_) = densify(x, y, [rw if use_p else None, tgt_all if use_t else None], args.dens_drop)
+                rw = rw_ if use_p else None
+                tgt_all = tgt_ if use_t else None
             state = None
             for s in range(0, T, args.chunk):
                 xc, yc = x[:, s:s + args.chunk], y[:, s:s + args.chunk]
