@@ -113,6 +113,8 @@ def main():
     ap.add_argument("--train-on-valid", default="", help="add valid sequences to training: all | A")
     ap.add_argument("--valid-repeat", type=int, default=1, help="times each added valid sequence is seen per epoch")
     ap.add_argument("--max-train", type=int, default=0, help="limit training sequences (quick runs)")
+    ap.add_argument("--bag-frac", type=float, default=0.0, help="train on a random fraction of train sequences")
+    ap.add_argument("--bag-seed", type=int, default=0)
     ap.add_argument("--eval-every", type=int, default=1)
     ap.add_argument("--eval-valid", type=int, default=0, help="valid sequences per epoch eval (0 = all)")
     ap.add_argument("--amp", default="none", help="none | bf16 | fp16")
@@ -157,6 +159,9 @@ def main():
     tr_idx, ho_idx = holdout_split(train.n, args.holdout, seed=0)
     if args.max_train:
         tr_idx = tr_idx[:args.max_train]
+    if args.bag_frac:
+        rb = np.random.default_rng(1000 + args.bag_seed)
+        tr_idx = np.sort(rb.choice(tr_idx, int(len(tr_idx) * args.bag_frac), replace=False))
     sources = [(train, tr_idx)]
     if args.train_on_valid:
         vi = np.arange(valid.n) if args.train_on_valid == "all" else np.setdiff1d(np.arange(valid.n), VALID_B)
