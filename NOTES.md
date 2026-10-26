@@ -120,6 +120,16 @@ Takeaways:
   100% 0.67941; no gain on B (which shares a period with A, so robustness to a new period is untested).
 - gru128_e5: peak 0.67481 at epoch 4 of 5, then 0.67337. 3-4 epochs is the right length.
 
+- Advisor review (Claude Fable 5.1, 2026-10-26), its CPU reads: the period shift is mostly event density
+  (i0 price-change rate 0.19 train vs 0.29 valid; i1 volume-change rate 0.44 vs 0.58); scored rows come in
+  short bursts tied to i1 price and i0 trade-volume changes; T12's sequence levels correlate 0.88-0.92 with
+  the truth but their sd is 12% too small, and per-sequence feature statistics do not explain the residual.
+- Prefix-statistics calibrator (fit y on p + expanding feature means on A, score B): 0.67765 with p only,
+  0.67423 with all 146 features. Level de-shrinkage p + c * EMA_slow(p): worse for every c > 0 (T12 B 0.67884
+  -> 0.67844 at c 0.1). The sequence-level headroom is not reachable from causal summaries.
+- Fine-tune in the reverse direction (lstm128_kd12 on valid B, scored on A): A 0.69283 -> 0.69436 (+0.0015),
+  matching A -> B. GRU fine-tune seed repeat: 0.67901 vs 0.67941 (seed noise ~0.0004 for fine-tunes).
+
 ## Submission plan, 2026-10-27 UTC
 
 Singles only, at most two scoring at once. All exports pass tools/parity.py (max diff 4.9e-4).
