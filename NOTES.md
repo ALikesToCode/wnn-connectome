@@ -44,6 +44,16 @@ Takeaways:
 - 5-model average (gru128_rw1, gru128_rw2, lstm128_rw1, lstm128, gru128_s1): valid 0.68525.
 - Targets are not a linear function of future price-like feature changes (r ~0.3-0.39),
   so there is no lagged-target shortcut.
+- Targets change ONLY on rows where the i0 price-like columns (0-21) change: P(target change | no
+  i0 price change) = 0.0000, P(i0 price change | target change) = 1.000. i0 prices change on ~29% of
+  rows, and the target then changes with probability ~0.35. So each target is constant between i0
+  price events. A linear fit on the next K events' price-column changes still gives only r ~0.3.
+- i0 price columns move together (|corr of changes| up to 0.99, some sign-flipped), take ~10 distinct
+  values per sequence, and do not trend: a tick-grid ladder relative to a moving reference.
+- No position effect: WP at steps 99-500 (0.70) is as good as later, so long context is not needed.
+- About 19% of target variance on scored rows is between sequences; the model gets those levels
+  right (r 0.87-0.89) but reaches only r 0.63 within sequences.
+- Predictions do not lag targets: corr(y_t, p_t+L) peaks at L=0.
 - Capacity is not the bottleneck: lstm256_do1 (hidden 256, dropout 0.1, lr 1e-3) B 0.67572 vs
   0.67506-0.67540 for LSTM128.
 - No gain from: auxiliary heads predicting targets at other offsets (B 0.67512 / 0.67542),
