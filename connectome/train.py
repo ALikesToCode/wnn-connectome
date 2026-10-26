@@ -133,6 +133,7 @@ def main():
     ap.add_argument("--valid-true-mask", action="store_true",
                     help="for valid sequences in training, weight rows by the true is_scored mask instead of P")
     ap.add_argument("--init", default="", help="start from this checkpoint's weights and feature stats (fine-tuning)")
+    ap.add_argument("--freeze", default="", help="comma-separated parameter-name prefixes to keep fixed, e.g. rnns")
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
@@ -180,12 +181,15 @@ def main():
     else:
         fit_feature_stats(model, train, tr_idx[:48], device)
 
+    for name, prm in model.named_parameters():
+        if any(name.startswith(f) for f in filter(None, args.freeze.split(","))):
+            prm.requires_grad_(False)
     rng = np.random.default_rng(args.seed)
     n_seq = sum(len(i) for _, i in sources)
     batches_per_epoch = n_seq // args.batch
     chunks = math.ceil(T / args.chunk)
     total_steps = args.epochs * batches_per_epoch * chunks
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.wd, betas=(0.9, 0.99))
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=args.wd, betas=(0.9, 0.99))
     warm = max(1, int(total_steps * args.warmup_frac))
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min(1.0, (s + 1) / warm) * 0.5 * (1 + math.cos(math.pi * min(1.0, s / total_steps))))
