@@ -150,8 +150,8 @@ Singles only, at most two scoring at once. All exports pass tools/parity.py (max
 3. `gru128_kd12fin_y_ft` (GRU, ~25 min): train with T12 targets + all valid with true labels, then fine-tuned
    on all valid. The half-A analog scored B 0.67983.
 4-5. Ready backups (exported, parity PASS): `lstm128_kd12fin_y_ft` (LSTM version of slot 3), `gru128_kd12_ftall`
-   (GRU of slot 2's recipe). Queued: `gru128_kd12fin_y_s1_ft` (seed replicate of slot 3, measures leaderboard
-   noise) and `gru128_kd12fin_y_e3_ft` (3-epoch base). Choose after slots 1-3 score:
+   (GRU of slot 2's recipe). Also ready: `gru128_kd12fin_y_s1_ft` (seed replicate of slot 3, measures leaderboard
+   noise) and `gru128_kd12fin_y_e3_ft` (3-epoch base); both parity PASS, train-holdout 0.4547 / 0.4539. Choose after slots 1-3 score:
    - slot 2 >= slot 1 + 0.002: valid-period labels transfer; submit the seed replicate to size noise, then push
      adaptation (more valid weight, LSTM version).
    - otherwise: test period differs from valid; keep train-only students and stop fine-tuning work.
