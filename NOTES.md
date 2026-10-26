@@ -13,12 +13,20 @@ score (0.617052) exactly.
 | 2026-10-25 | zero (timing probe) | | | 0.00000 | 2m52s |
 | 2026-10-25 | gru128_rw1 | 0.68083 | 0.67330 | 0.65376 | 25m52s |
 | 2026-10-25 | ens gru128_rw1 + lstm128 (0.5/0.5) | 0.68376 | | 0.65578 | 50m26s |
+| 2026-10-26 | gru128_rw2 (gamma 2) | 0.68070 | 0.67374 | 0.65268 | 25m41s |
+| 2026-10-26 | lstm128_kd10 (student of T5) | 0.68510 | 0.67791 | 0.65578 | 34m57s |
 
 Takeaways:
 - Row weighting by P(is_scored) moved the leaderboard 3.5x more than validation
   (+0.0052 vs +0.0015). The ensemble moved it about 0.7x its validation gain.
 - Platform harness overhead is ~2m52s; GRU128 compute ~23 min; LSTM128 ~24.6 min.
   A GRU128 + LSTM128 pair fits the 60 min limit with ~9 min to spare.
+- gamma 2 vs gamma 1 on the leaderboard: -0.0011, the same direction and size as on B. The 3.5x
+  transfer of the original row weighting does not extend to tuning gamma.
+- The distilled LSTM128 alone equals yesterday's two-model ensemble on the leaderboard (0.65578).
+- The scorer runs at most two of our submissions at a time; later ones wait in PENDING.
+- The LSTM single took 34m57s on the scorer (local 28 us/row) while the GRU single took 25m41s
+  (local 23 us/row). Pairs may approach the 60 min limit; prefer single students.
 
 ## Validation results worth remembering
 
@@ -54,7 +62,8 @@ Takeaways:
   transferred 3.5x to the leaderboard, so test whether sharper weighting helps there despite B.
 - D: `lstm128_kd10` single: LSTM128 distilled (alpha 1.0) from the 5-model average T5; matches the
   teacher on valid (0.68510) and B (0.67791). Tests whether a distilled student transfers to test.
-- E: `gru128_rw1P3` single: probe of mask-model quality on the leaderboard (P3 vs P, B +0.0018).
+- E (changed): `lstm128_kd12fin`, LSTM128 student of the 12-model average T12, trained on train +
+  all valid (true-mask weights on valid, Pfull on train). B 0.67841, slightly optimistic.
 - Order: singles first (C, D), pairs (A, B) only after one single scores, because the current
   engine build (connectome_engine.py md5 8cbf...) has not run on the scorer yet. E last.
 - Predictions written before submitting (treat +-0.002 as noise, +0.004 as signal):
