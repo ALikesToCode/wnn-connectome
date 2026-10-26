@@ -155,7 +155,8 @@ Singles only, at most two scoring at once. All exports pass tools/parity.py (max
    - slot 2 >= slot 1 + 0.002: valid-period labels transfer; submit the seed replicate to size noise, then push
      adaptation (more valid weight, LSTM version).
    - otherwise: test period differs from valid; keep train-only students and stop fine-tuning work.
-A scheduled task wakes this thread daily at 00:05 UTC to log scores and submit the plan.
+Three scheduled tasks ("Connectome submissions", 00:05, 00:50 and 01:40 UTC daily) wake this thread to log
+scores and submit the next planned singles; each run follows the same steps, so a missed run is picked up.
 
 ## Submission plan, 2026-10-26 UTC
 
