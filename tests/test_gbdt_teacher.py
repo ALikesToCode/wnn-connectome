@@ -112,7 +112,20 @@ def test_prediction_holds_between_price_events():
     np.testing.assert_array_equal(p[110:], np.float16(1.1))
 
 
-def test_end_to_end_oof_and_exact_report(tmp_path):
+@pytest.fixture
+def repo_tmp(tmp_path_factory):
+    """A scratch directory inside the repo: scripts/gbdt_teacher.py refuses paths outside it."""
+    import shutil
+    import tempfile
+    root = Path(__file__).resolve().parents[1] / "runs"
+    root.mkdir(exist_ok=True)
+    d = Path(tempfile.mkdtemp(prefix="pytest-gbdt-", dir=root))
+    yield d
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def test_end_to_end_oof_and_exact_report(repo_tmp):
+    tmp_path = repo_tmp
     rng = np.random.default_rng(10)
     data = tmp_path / "data"
     original_y = None
