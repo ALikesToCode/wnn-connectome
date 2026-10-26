@@ -105,6 +105,27 @@ Takeaways:
   0.66658 by epoch 5 while the train-holdout score stays at ~0.45; lr 1e-3 for 6 epochs peaks at 0.67275.
   No gain from 2000-row chunks (0.67512), per-sequence affine input jitter (0.67490).
 
+- Where the fine-tune gain lives (lstm128_kd12 on valid half A, alpha 0.5): head only B 0.67841, input layer
+  + head with the RNN frozen 0.67895, everything 0.67909 (3 epochs). Mostly a recalibration of the input
+  mapping and the output. Longer at lr 2e-4: 0.6794-0.6796 over 4-7 epochs.
+- Stacking: GRU student trained with valid-A labels (gru128_kd12_vAy, 0.67890), then fine-tuned on valid A:
+  B 0.67983, the best clean half-B score so far. Mixing train data into the fine-tune (train + 2x valid A,
+  1 epoch) loses the gain (0.67524 vs 0.67511 for the base).
+- 3 epochs instead of 4 (gru128_e3): B 0.67543 vs 0.67511, with a lower train-holdout score (0.4491 vs
+  0.4513). Less train-period fit, same transfer.
+
+## Submission plan, 2026-10-27 UTC
+
+Singles only, at most two scoring at once. All exports pass tools/parity.py (max diff 4.9e-4).
+1. `lstm128_kd12`: LSTM128 student of T12, train only (B 0.67771). The clean baseline. Prediction 0.6555-0.6570.
+2. `lstm128_kd12_ftall`: slot 1's model fine-tuned on ALL valid (alpha 0.5, lr 3e-4, 4 epochs). Same base, so
+   slot 2 - slot 1 measures how valid-period fine-tuning transfers to test. Half A -> B gave +0.0014-0.0017.
+   Prediction: >= +0.002 means test is close to the valid period (then push period adaptation harder);
+   +-0.001 means it is not (then stop fine-tuning work and focus on robustness).
+3. `gru128_kd12fin_y_ft` (GRU, ~25 min): train with T12 targets + all valid with true labels, then fine-tuned
+   on all valid. The half-A analog scored B 0.67983.
+4-5. Held for what 1-3 show and for the architecture advice.
+
 ## Submission plan, 2026-10-26 UTC
 
 - A: `ens_gruP3_lstmPf` = gru128_rw1P3 + lstm128_rw1Pf (0.5/0.5), trained on train only. B 0.67814.
