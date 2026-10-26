@@ -128,6 +128,8 @@ def main():
     ap.add_argument("--aux-weight", type=float, default=0.3)
     ap.add_argument("--distill", default="", help="teacher prediction file data/<split>/<name>.npy")
     ap.add_argument("--distill-alpha", type=float, default=0.5, help="target = a * teacher + (1 - a) * y")
+    ap.add_argument("--distill-alpha-valid", type=float, default=-1.0,
+                    help="distill alpha for valid sequences in training (default: same as --distill-alpha)")
     ap.add_argument("--valid-true-mask", action="store_true",
                     help="for valid sequences in training, weight rows by the true is_scored mask instead of P")
     ap.add_argument("--init", default="", help="start from this checkpoint's weights and feature stats (fine-tuning)")
@@ -223,7 +225,10 @@ def main():
             y = y.to(device, non_blocking=True)
             if use_t:
                 tch = extra[-1].to(device, non_blocking=True).float().clamp(-2, 2)
-                tgt_all = args.distill_alpha * tch + (1 - args.distill_alpha) * y.clamp(-2, 2)
+                al = args.distill_alpha
+                if args.distill_alpha_valid >= 0 and per_split[key][0] is valid:
+                    al = args.distill_alpha_valid
+                tgt_all = al * tch + (1 - al) * y.clamp(-2, 2)
             if args.aug_scale or args.aug_shift:
                 # simulate regime shifts: each sequence gets its own affine distortion of every feature
                 B_, _, D_ = x.shape
