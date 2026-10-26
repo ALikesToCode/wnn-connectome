@@ -90,6 +90,21 @@ Takeaways:
 - Weight EMA (0.999) on students: no gain at the final epoch (lstm128_kd12_ema 0.67771 = kd12); it only
   helps mid-schedule, because the cosine schedule already anneals the weights.
 
+- TCN teacher (scripts/tcn_teacher.py: gated dilated causal conv, kernel 3, dilations 1-512, receptive
+  field 2047 rows, 1.36M params, 5 epochs on whole sequences, ~28 min): B 0.67436. Its predictions
+  correlate 0.977 with gru128_rw1P3, the same as LSTM vs GRU (0.979); T12 + 0.1-0.2 TCN gives B 0.67897
+  (+0.0001). Architectures converge on the same function, so architecture diversity is exhausted.
+- GBDT teacher (Codex, scripts/gbdt_teacher.py, 365 causal features, predictions held between i0 events):
+  B 0.58276; best blend with T12 +0.00002. Holding predictions between events alone costs ~0.09.
+- Input stats recomputed on valid half A features (AdaBN-style) do not help: B 0.67367 (mean and std),
+  0.67499 (mean only), 0.67532 (half-way mean) vs 0.67511.
+- Oracle: replacing each sequence's weighted prediction level with the true weighted target level lifts
+  lstm128_kd12 from B 0.67771 to 0.71355; matching within-sequence scale does nothing (0.66146). Sequence
+  levels hold a large share of the remaining error.
+- Epoch count controls train-period specialization: gru128_e6 peaks at epoch 3 (B 0.67217) and falls to
+  0.66658 by epoch 5 while the train-holdout score stays at ~0.45; lr 1e-3 for 6 epochs peaks at 0.67275.
+  No gain from 2000-row chunks (0.67512), per-sequence affine input jitter (0.67490).
+
 ## Submission plan, 2026-10-26 UTC
 
 - A: `ens_gruP3_lstmPf` = gru128_rw1P3 + lstm128_rw1Pf (0.5/0.5), trained on train only. B 0.67814.
