@@ -66,6 +66,21 @@ Takeaways:
 - Half-B pairs (0.5/0.5): gru128_vAtm + lstm128_rw1Pf 0.67862, gru128_rw1P3 + lstm128_rw1Pf 0.67814,
   gru128_rw1P3 + lstm128_rw1 0.67781.
 
+- Bagged teachers saturate: 6 models on 80% bags average to B 0.67777, and adding them to T12 (18
+  members) gives B 0.67874 vs 0.67884. More members of the same family add nothing.
+- Dropping raw columns: without a0-a7 (gru128_noA) B 0.67417 (-0.0009 vs gru128_rw1P3, noise level);
+  without i1 (gru128_noI1) B 0.6636 at epoch 2 (-0.011). i1 carries real lead information.
+- Holding predictions constant between i0 price events destroys the score (lstm128_kd12 B 0.67771 ->
+  0.58922; span mean 0.64094, EMA 0.3 within spans 0.67411). Information arriving between i0 events
+  (mostly i1) moves the forecast, even though the target itself only changes on i0 events.
+- Longer training overfits the training sequences themselves: gru128_e10 (no row weights) peaked at
+  epoch 4 (B 0.66936) and fell to 0.65930 by epoch 7 while train loss kept falling and the train-holdout
+  score fell too (0.4509 -> 0.4308).
+- Fine-tuning a train-only model on valid half A (true-mask weights, batch 64, 3 epochs) lifts B:
+  gru128_rw1P3 0.67511 -> 0.67728 at lr 3e-4 (0.67692 after one epoch), 0.67700 at lr 1e-4. Larger than
+  adding half A to the training mix (+0.0008). Halves A and B come from the same period as each other,
+  so this is an upper bound for a test set from another period.
+
 ## Submission plan, 2026-10-26 UTC
 
 - A: `ens_gruP3_lstmPf` = gru128_rw1P3 + lstm128_rw1Pf (0.5/0.5), trained on train only. B 0.67814.
