@@ -130,6 +130,11 @@ Takeaways:
 - Fine-tune in the reverse direction (lstm128_kd12 on valid B, scored on A): A 0.69283 -> 0.69436 (+0.0015),
   matching A -> B. GRU fine-tune seed repeat: 0.67901 vs 0.67941 (seed noise ~0.0004 for fine-tunes).
 
+- Lookahead mask models (causal RNN fed inputs shifted 16 / 64 rows ahead) are worse, not better: AUC 0.9408 /
+  0.9245 vs 0.947, and GRUs weighted by them B 0.67447 / 0.67375. The shift forces a delayed alignment.
+- Event-density augmentation (drop a random share up to 40% / 20% of non-i0-event rows per train sequence):
+  B 0.67514 / 0.67587 vs 0.67511. Below the +0.002 gate.
+
 ## Submission plan, 2026-10-27 UTC
 
 Singles only, at most two scoring at once. All exports pass tools/parity.py (max diff 4.9e-4).
