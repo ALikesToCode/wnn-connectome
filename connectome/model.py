@@ -76,6 +76,15 @@ class SeqModel(nn.Module):
         if cfg.d_in:
             self.inp = nn.Linear(nf, cfg.d_in)
             width = cfg.d_in
+            # optional dropped raw columns: their input weights stay exactly zero, so exports stay valid
+            drop = [int(c) for c in cfg.extra.get("drop_cols", [])]
+            if drop:
+                keep = torch.ones(nf)
+                for b in range(nf // 112):
+                    keep[[b * 112 + c for c in drop]] = 0
+                with torch.no_grad():
+                    self.inp.weight.mul_(keep)
+                self.inp.weight.register_hook(lambda g, k=keep: g * k.to(g.device))
         rnn_cls = nn.GRU if cfg.rnn == "gru" else nn.LSTM
         self.rnns = nn.ModuleList()
         for _ in range(cfg.layers):

@@ -123,6 +123,7 @@ def main():
                     help="gamma: multiply loss weights by (P + row_floor)^gamma, P = predicted P(is_scored)")
     ap.add_argument("--row-floor", type=float, default=0.05)
     ap.add_argument("--p-name", default="P", help="row-weight file data/<split>/<name>.npy")
+    ap.add_argument("--drop-cols", default="", help="raw feature columns to ignore, e.g. 104-111,52-103")
     ap.add_argument("--aux", default="", help="comma-separated target offsets for an auxiliary head, e.g. -200,-50,50,200")
     ap.add_argument("--aux-weight", type=float, default=0.3)
     ap.add_argument("--distill", default="", help="teacher prediction file data/<split>/<name>.npy")
@@ -132,6 +133,10 @@ def main():
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
     aux_offsets = [int(v) for v in args.aux.split(",")] if args.aux else []
+    drop_cols = []
+    for part in filter(None, args.drop_cols.split(",")):
+        a, _, b = part.partition("-")
+        drop_cols += list(range(int(a), int(b or a) + 1))
     mem_frac = args.mem_frac or float(os.environ.get("CONNECTOME_MEM_FRAC", "0"))
     if mem_frac:
         torch.cuda.set_per_process_memory_fraction(mem_frac)
@@ -149,7 +154,7 @@ def main():
         ema_alphas=tuple(float(a) for a in args.ema.split(",") if a),
         d_in=args.d_in, in_act=args.in_act, rnn=args.rnn, hidden=args.hidden,
         layers=args.layers, residual=args.residual, head_hidden=args.head_hidden,
-        extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets))) if v},
+        extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols)) if v},
     )
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
