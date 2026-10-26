@@ -135,6 +135,10 @@ Takeaways:
 - Event-density augmentation (drop a random share up to 40% / 20% of non-i0-event rows per train sequence):
   B 0.67514 / 0.67587 vs 0.67511. Below the +0.002 gate.
 
+- Bidirectional mask model (scripts/mask_bidir.py, whole-sequence BiGRU, no EMA inputs, ~700 steps): AUC 0.868,
+  under-trained vs the causal P3 (0.947); not a test of the idea. Parked: mask quality moved B by -0.0003 to
+  +0.0018 before.
+
 ## Submission plan, 2026-10-27 UTC
 
 Singles only, at most two scoring at once. All exports pass tools/parity.py (max diff 4.9e-4).
@@ -145,7 +149,13 @@ Singles only, at most two scoring at once. All exports pass tools/parity.py (max
    +-0.001 means it is not (then stop fine-tuning work and focus on robustness).
 3. `gru128_kd12fin_y_ft` (GRU, ~25 min): train with T12 targets + all valid with true labels, then fine-tuned
    on all valid. The half-A analog scored B 0.67983.
-4-5. Held for what 1-3 show and for the architecture advice.
+4-5. Ready backups (exported, parity PASS): `lstm128_kd12fin_y_ft` (LSTM version of slot 3), `gru128_kd12_ftall`
+   (GRU of slot 2's recipe). Queued: `gru128_kd12fin_y_s1_ft` (seed replicate of slot 3, measures leaderboard
+   noise) and `gru128_kd12fin_y_e3_ft` (3-epoch base). Choose after slots 1-3 score:
+   - slot 2 >= slot 1 + 0.002: valid-period labels transfer; submit the seed replicate to size noise, then push
+     adaptation (more valid weight, LSTM version).
+   - otherwise: test period differs from valid; keep train-only students and stop fine-tuning work.
+A scheduled task wakes this thread daily at 00:05 UTC to log scores and submit the plan.
 
 ## Submission plan, 2026-10-26 UTC
 
