@@ -81,6 +81,15 @@ Takeaways:
   adding half A to the training mix (+0.0008). Halves A and B come from the same period as each other,
   so this is an upper bound for a test set from another period.
 
+- Fine-tuning the distilled student lstm128_kd12 (B 0.67771) on valid half A, target 0.5 teacher + 0.5
+  true label: B 0.67909 after 3 epochs at lr 3e-4, 0.67938 after 6 (peak 0.67966 at epoch 4), 0.67928 at
+  lr 1e-3; true labels only (alpha 0) 0.67882. lr 1e-3 is too high for the raw GRU (0.67599 vs 0.67728).
+- Training a GRU student on train (teacher targets) plus valid half A with TRUE labels in one run
+  (gru128_kd12_vAy): B 0.67890 vs 0.67796 for gru128_kd12. kd12fin used teacher targets on valid
+  (alpha 1 everywhere), so it never learned from valid labels.
+- Weight EMA (0.999) on students: no gain at the final epoch (lstm128_kd12_ema 0.67771 = kd12); it only
+  helps mid-schedule, because the cosine schedule already anneals the weights.
+
 ## Submission plan, 2026-10-26 UTC
 
 - A: `ens_gruP3_lstmPf` = gru128_rw1P3 + lstm128_rw1Pf (0.5/0.5), trained on train only. B 0.67814.
