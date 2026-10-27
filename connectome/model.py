@@ -21,6 +21,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 N_FEATURES = 112
+# column groups whose changes count as events: i0 prices, volumes, trades; i1 prices, volumes, trades; a0-a7
+EVENT_GROUPS = ((0, 22), (22, 44), (44, 52), (52, 74), (74, 96), (96, 104), (104, 112))
+EVENT_RATES = (0.01, 0.001)
 
 
 @dataclass
@@ -40,7 +43,12 @@ class ModelConfig:
 
     @property
     def n_feat(self) -> int:
-        return N_FEATURES * (1 + int(self.feat_diff) + len(self.ema_alphas))
+        n = N_FEATURES * (1 + int(self.feat_diff) + len(self.ema_alphas))
+        if self.extra.get("events"):
+            n += len(EVENT_GROUPS) * (2 + len(EVENT_RATES))
+        if self.extra.get("anchor"):
+            n += N_FEATURES
+        return n
 
     def to_json(self) -> str:
         return json.dumps(asdict(self))
@@ -74,7 +82,10 @@ class SeqModel(nn.Module):
         self.register_buffer("ema_alphas", torch.tensor(list(cfg.ema_alphas), dtype=torch.float32))
         width = nf
         if cfg.d_in:
-            self.inp = nn.Linear(nf, cfg.d_in)
+            mlp = int(cfg.extra.get("in_mlp", 0))
+            self.inp = nn.Linear(nf, mlp or cfg.d_in)
+            if mlp:
+                self.inp2 = nn.Linear(mlp, cfg.d_in)
             width = cfg.d_in
             # optional dropped raw columns: their input weights stay exactly zero, so exports stay valid
             drop = [int(c) for c in cfg.extra.get("drop_cols", [])]
@@ -103,13 +114,23 @@ class SeqModel(nn.Module):
 
     # ---- causal feature transform -------------------------------------------------
     def init_feat_state(self, x0: torch.Tensor):
-        """x0: (B, 112) first row. Returns (x_prev, ema (B, K, 112))."""
+        """x0: (B, 112) first row. Returns (x_prev, ema (B, K, 112), *optional states).
+
+        events: age (B, G) rows since each group last changed, rate (B, R, G) EMAs of the change indicator.
+        anchor: running sum (B, 112) and row count (B, 1) for the expanding mean.
+        """
         k = len(self.cfg.ema_alphas)
-        return x0.clone(), x0.unsqueeze(1).expand(-1, k, -1).clone()
+        st = [x0.clone(), x0.unsqueeze(1).expand(-1, k, -1).clone()]
+        if self.cfg.extra.get("events"):
+            g = len(EVENT_GROUPS)
+            st += [x0.new_zeros(len(x0), g), x0.new_zeros(len(x0), len(EVENT_RATES), g)]
+        if self.cfg.extra.get("anchor"):
+            st += [x0.new_zeros(len(x0), N_FEATURES, dtype=torch.float64), x0.new_zeros(len(x0), 1, dtype=torch.float64)]
+        return tuple(st)
 
     def features(self, x: torch.Tensor, fstate):
         """x: (B, T, 112). Returns f (B, T, n_feat) and the new feature state."""
-        x_prev, ema = fstate
+        x_prev, ema, *rest = fstate
         parts = [x]
         if self.cfg.feat_diff:
             prev = torch.cat([x_prev.unsqueeze(1), x[:, :-1]], dim=1)
@@ -119,7 +140,25 @@ class SeqModel(nn.Module):
             emas = ema_scan(x, ema, self.ema_alphas)            # (B, T, K, 112)
             parts.extend((x.unsqueeze(2) - emas).unbind(2))
             new_ema = emas[:, -1]
-        return torch.cat(parts, dim=-1), (x[:, -1].clone(), new_ema)
+        new_rest = []
+        if self.cfg.extra.get("events"):
+            age0, rate0 = rest[0], rest[1]
+            rest = rest[2:]
+            prev = torch.cat([x_prev.unsqueeze(1), x[:, :-1]], dim=1)
+            chg = torch.stack([(x[..., a:b] != prev[..., a:b]).any(-1) for a, b in EVENT_GROUPS], -1).to(x.dtype)
+            t = torch.arange(x.shape[1], device=x.device, dtype=x.dtype).view(1, -1, 1)
+            last = torch.where(chg > 0, t, torch.full_like(chg, -1.0)).cummax(1).values
+            age = torch.where(last >= 0, t - last, age0.unsqueeze(1) + t + 1)
+            rates = ema_scan(chg, rate0, torch.tensor(EVENT_RATES))           # (B, T, R, G)
+            parts += [chg, torch.log1p(age), rates.flatten(2)]
+            new_rest += [age[:, -1].clone(), rates[:, -1].clone()]
+        if self.cfg.extra.get("anchor"):
+            s0, n0 = rest[0], rest[1]
+            cs = s0.unsqueeze(1) + x.double().cumsum(1)
+            n = n0.unsqueeze(1) + torch.arange(1, x.shape[1] + 1, device=x.device, dtype=torch.float64).view(1, -1, 1)
+            parts.append(x - (cs / n).to(x.dtype))
+            new_rest += [cs[:, -1].clone(), n[:, -1].clone()]
+        return torch.cat(parts, dim=-1), (x[:, -1].clone(), new_ema, *new_rest)
 
     # ---- forward over a chunk ---------------------------------------------------
     def forward(self, x: torch.Tensor, state=None):
@@ -133,6 +172,8 @@ class SeqModel(nn.Module):
         drop = float(self.cfg.extra.get("dropout", 0.0)) if self.training else 0.0
         if self.cfg.d_in:
             u = act(self.cfg.in_act, self.inp(u))
+            if hasattr(self, "inp2"):
+                u = act(self.cfg.in_act, self.inp2(u))
         new_hs = []
         for rnn, h in zip(self.rnns, hs):
             if drop:

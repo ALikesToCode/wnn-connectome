@@ -49,6 +49,9 @@ def _validate(cfg, state):
         raise ValueError("unsupported RNN or activation")
     if cfg.layers < 1 or cfg.hidden < 1 or cfg.d_in < 0 or cfg.head_hidden < 0:
         raise ValueError("invalid model widths or layer count")
+    unsupported = sorted(k for k in ("events", "anchor", "in_mlp") if cfg.extra.get(k))
+    if unsupported:
+        raise ValueError(f"the CPU engine does not implement {', '.join(unsupported)} yet")
     if (
         not math.isfinite(cfg.out_scale)
         or abs(cfg.out_scale) > np.finfo(np.float32).max

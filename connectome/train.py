@@ -127,6 +127,9 @@ def main():
     ap.add_argument("--dens-drop", type=float, default=0.0,
                     help="event-density augmentation on train sequences: drop up to this share of non-i0-event rows")
     ap.add_argument("--ema", default="", help="comma-separated EMA alphas, e.g. 0.1,0.01")
+    ap.add_argument("--events", action="store_true", help="per-group change flags, log age since change, change rates")
+    ap.add_argument("--anchor", action="store_true", help="add x minus its expanding within-sequence mean")
+    ap.add_argument("--in-mlp", type=int, default=0, help="hidden width of a 2-layer input encoder (0 = one Linear)")
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--chunk", type=int, default=1000)
@@ -186,7 +189,8 @@ def main():
         ema_alphas=tuple(float(a) for a in args.ema.split(",") if a),
         d_in=args.d_in, in_act=args.in_act, rnn=args.rnn, hidden=args.hidden,
         layers=args.layers, residual=args.residual, head_hidden=args.head_hidden,
-        extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols)) if v},
+        extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
+                                 ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp)) if v},
     )
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
