@@ -32,6 +32,44 @@ Next discriminating tests:
 3. Replicate the full fine-tune/readout pipeline; only the train-only stage currently has a matched seed.
 4. Submit only the ordinary recurrent student, never the TCN or future-row feature construction.
 
+## New representation/objective tests (running; no claimed gains yet)
+
+The next batch is deliberately broader than fine-tune tuning:
+- **Spatial book encoder:** two shared depth convolutions see bid/ask price/size coordinates and their
+  differences separately for both instruments, then add a learned projection to the ordinary GRU input.
+  This tests spatial interactions before temporal compression. Depth is not a time axis. Physical OFI
+  reconstruction is not assumed. A successful model still needs a matching CPU runtime or distillation.
+- **Distributional auxiliary supervision:** integrated Gaussian-bin targets on [-2, 2], with tails
+  absorbed by endpoint bins. The auxiliary head predicts 64 bins for each target, alongside the ordinary
+  teacher-MSE head; compare label distributions with distributions around teacher predictions. This is
+  an auxiliary representation experiment inspired by [HL-Gauss](https://arxiv.org/abs/2403.03950), not a
+  full reproduction of replacing the deployed regressor with a histogram-mean predictor. The auxiliary
+  branch is absent during inference and export parity is tested.
+- **Magnitude-weight separation:** the original distilled objective is E[|Y| P (f(Xpast) - T(Xcontext))^2].
+  Compare |Y| with |T| and 1 while leaving P and the regression target fixed. The teacher already learned
+  a label-weighted problem, so reusing |Y| changes what the student fits. This motivates an ablation; it
+  does not establish that removing metric weights is optimal for weighted Pearson.
+- **Teacher averaging:** preregister a neighboring-horizon/causal blend and an independent-seed average,
+  rather than searching blend coefficients on B. The new seed teacher is also trained longer, so its
+  effect is not a pure seed ablation.
+- **Nonlinear residual readout:** an independent CPU experiment fits shallow boosted trees on the frozen
+  GRU's current prediction/hidden state and current book features. Sequence-level tuning stays inside A;
+  compare B against the existing ridge head, not just the bare backbone. This differs from the failed
+  raw-feature GBDT teacher and does not hold predictions constant between events. Runtime integration
+  is conditional on a measured gain; no tree model is submission-ready yet.
+
+Additional primary-source motivation:
+- [Takamoto et al., regression knowledge distillation](https://arxiv.org/html/2002.12597) separates noisy
+  labels and teacher predictions in a multi-task formulation and studies teacher-based outlier rejection.
+  Our label-distribution auxiliary head tests a related separation, not the paper's exact TOR loss.
+- [How Is Uncertainty Propagated in Knowledge Distillation?](https://arxiv.org/html/2601.18909) studies
+  averaging teacher responses and variance-aware transfer. Deterministic models with different horizons
+  or seeds are not guaranteed to satisfy its noise assumptions; the local experiment must decide.
+
+All student trials use six epochs and the same train-only protocol. Promote a final B score >=0.68289
+before spending on calibration/export. Teacher-only future-context scores are not student gains. The
+aspirational target is 0.70 B, but the trial setup is not a promise of achieving it.
+
 ## Period adaptation and conditional readouts
 
 The train-vs-valid classifier separates sequences with AUC about 0.979. This is evidence of covariate

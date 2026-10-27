@@ -254,6 +254,64 @@ Takeaways:
   read-only NumPy warning. Literature links, limits of negative results, and next discriminating tests
   are consolidated in [RESEARCH.md](RESEARCH.md).
 
+### Representation/objective round (started 2026-10-27; RESULTS PENDING)
+
+The user explicitly rejected stopping at 0.68417 B as insufficient. This round changes representations
+and objectives, not just fine-tune length. Fixed six-epoch train-only student reference: LA16 seed 0
+0.68089 B, seed 1 last 0.68104. Primary promotion gate is >=0.68289 on B (+0.002 over the fixed reference),
+then valid-A adaptation/readout and CPU checks; the aspirational research target remains 0.70 B.
+B is a reused model-selection holdout, not a fresh private test. Non-causal teacher scores do not pass
+this gate on behalf of students. No pending experiment changes the October 28 submission plan yet.
+
+Nine commands are running/queued through the same two resource-locked workers:
+1. `gru192_la16_e6`: hidden/input width 192, same LA16 distillation, six epochs. A capacity test on the
+   denoised targets, not a rerun of the old larger model trained directly on noisy labels.
+2. `tcn_la16_s1e4`: independent seed-1 LA16 teacher, four epochs rather than the original two; then write
+   LA16S1 targets. Training-only future context, never submitted. Seed and training length both change.
+3. `gru128_la16_book_e6`: row-local depth-convolutional book encoder added before the recurrent stack.
+   It jointly sees bid/ask price/size coordinates and their first differences at 11 levels of each
+   instrument. Convolution is over book depth, not time; no future input. This is learned geometry,
+   not an assertion that physical prices/volumes have been recovered from anonymized coordinates.
+   Direct CPU export is deliberately blocked until a compatible runtime is implemented; alternatively
+   distill a winning book model into the ordinary GRU. Do not accidentally submit it with a missing branch.
+4-5. `gru128_la16_histlabel_e6` / `gru128_la16_histteacher_e6`: training-only 64-bin HL-Gauss auxiliary
+   distributions, sigma 0.1, weight 0.3; one learns noisy labels, the other the configured distillation
+   target. The main two-output regression head stays in place and deployment cost is unchanged.
+6-7. `gru128_la16_wteacher_e6` / `gru128_la16_wuniform_e6`: keep P3 row weights and teacher targets fixed,
+   but replace the MSE magnitude weights |true y| with |teacher| / 1. Tests the interaction between
+   label-dependent metric weighting and privileged target fitting; no claim that either is theoretically
+   superior for this metric. Existing label-weighted behavior is the default and remains unchanged.
+8. `gru128_lamix_e6`: target blend 0.4 LA16 + 0.4 LA32 + 0.2 causal T12, fixed before seeing this result.
+9. `gru128_la16ens_e6`: equal average of original LA16 and the independent longer-trained LA16S1 teacher.
+   Waits for successful target generation; a failed producer must not silently become a missing-file run.
+
+Implementation: connectome/book.py, connectome/objectives.py, trainer flags, scripts/mix_teachers.py.
+Mixing streams clipped float16 teacher files, validates shape/finiteness and never overwrites targets.
+A real-data smoke run combining book encoding, histograms, uniform distillation weights and density
+augmentation completed successfully (8 training sequences, not a performance experiment). Causality,
+gradients, histogram tail mass, weighting/padding and histogram export parity have targeted tests.
+First full combined suite: 95 passed; after adding book/MLP compatibility and its regression test,
+final combined suite: **96 passed**, one read-only-array warning. All 7 book tests and the real-data
+combined training smoke run pass. This verifies implementation paths, not candidate performance.
+
+A separate CPU-side nonlinear residual-readout experiment is also running. It fits shallow boosted trees
+on current raw/book features and the frozen train-only GRU's causal hidden state/prediction, with
+sequence-level tuning entirely within A, then one B evaluation. This is not the earlier raw-feature
+GBDT that held outputs between events. Compare against base + ridge B 0.68308; >=0.68508 is the integration
+threshold. New sources are restricted to scripts/tree_readout.py and tests/test_tree_readout.py; no CPU
+submission runtime or plan changes until measured. Target <=4 CPU threads and a small one-pass inference
+allocation, without interfering with the two GPU trainers. Result delivery is automatic; do not duplicate
+this experiment. Delegated task ID:
+`node:delegated-task:command%3Amcp%3Ad581a189-35f0-42bd-8952-313ab09265e9%3Adelegate-task%3Aconnectome-tree-readout-r1`.
+
+Live manifest: runs/ambitious_round.json. Monitor state: runs/ambitious_watch.json. The local monitor
+reports completed jobs, threshold crossings, failures and stopped workers; re-arm after expiry with:
+`python -I /tmp/cprof/watch_ambitious_round.py /home/mysterious/storage/github/wnn-connectome`.
+Use a background monitor, not repeated assistant polling. Do not treat an early threshold crossing as a
+completed six-epoch result. GPU was fully busy but sampled at ~442 MHz / 48 W with SW Power Cap active,
+AC online and the system already in performance mode; throughput is slower than the earlier runs.
+No shared machine power/clock settings were changed.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
