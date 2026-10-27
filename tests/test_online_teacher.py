@@ -136,7 +136,7 @@ def test_online_teacher_sees_densified_rows_and_padding_keeps_zero_weight(tmp_pa
     ["--online-teacher", "{ckpt}"],
     ["--online-teacher", "{missing}", "--distill-online"],
     ["--online-teacher", "{ckpt}", "--distill-online", "--teacher-chunk", "0"],
-    ["--online-teacher", "{ckpt}", "--distill-online", "--distill-weight", "moments"],
+    ["--online-teacher", "{ckpt}", "--distill-online", "--distill-weight", "moments", "--distill-alpha", "1"],
     ["--hist-bins", "8", "--hist-target", "teacher"],
 ])
 def test_online_teacher_cli_errors_before_work(options, monkeypatch, tmp_path):
