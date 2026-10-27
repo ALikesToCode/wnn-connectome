@@ -1,6 +1,7 @@
 """Package and smoke-test a private submission without publishing anything."""
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -53,14 +54,20 @@ def pack_submission(directory, output=None, dataset="data/valid/X.npy"):
             raise FileNotFoundError(directory / name)
     if not dataset.is_file():
         raise FileNotFoundError(dataset)
+    # optional artifacts the config points at, such as a readout head
+    config = json.loads((directory / "config.json").read_text())
+    files = REQUIRED + tuple(config[key] for key in ("readout",) if config.get(key))
+    for name in files:
+        if not (directory / name).is_file():
+            raise FileNotFoundError(directory / name)
     output.parent.mkdir(parents=True, exist_ok=True)
-    # Only the four runtime artifacts belong in the archive, never caches,
+    # Only the runtime artifacts belong in the archive, never caches,
     # checkpoints, training code or local validation data.
     with tempfile.TemporaryDirectory(prefix=".pack-", dir=output.parent) as scratch:
         scratch = Path(scratch)
         archive = scratch / "submission.zip"
         with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zipped:
-            for name in REQUIRED:
+            for name in files:
                 zipped.write(directory / name, name)
         size = archive.stat().st_size
         if size >= LIMIT_BYTES:

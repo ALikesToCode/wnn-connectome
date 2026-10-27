@@ -1,7 +1,8 @@
 """Check an exported 2-model submission against cached torch predictions on valid sequences 0 and 1.
 
 uv run python tools/parity.py submissions/<dir> runs/a/best.valid.npy runs/b/best.valid.npy
-The caches come from tools/ensemble.py; members are averaged 0.5/0.5.
+The caches come from tools/ensemble.py; members are averaged 0.5/0.5 (pass one cache twice for a single).
+If the export has a readout head (readout.npz), the reference goes through connectome.readout too.
 """
 import importlib.util, sys
 from pathlib import Path
@@ -13,6 +14,13 @@ sys.path.insert(0, '/home/mysterious/storage/github/wnn-connectome/tools')
 from utils import DataPoint
 X = np.load('data/valid/X.npy', mmap_mode='r'); seq_ix = np.load('data/valid/seq_ix.npy')
 ref = 0.5 * np.load(caches[0], mmap_mode='r')[seqs].astype(np.float32) + 0.5 * np.load(caches[1], mmap_mode='r')[seqs].astype(np.float32)
+if (sub / "readout.npz").exists():
+    import torch
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from connectome.readout import Head
+    head = Head.load(sub / "readout.npz")
+    ref = np.stack([head(torch.from_numpy(ref[j]), torch.from_numpy(np.array(X[s]))).numpy() for j, s in enumerate(seqs)])
+    print("reference includes the readout head")
 m = mod.PredictionModel()
 worst = 0.0
 for j, s in enumerate(seqs):
