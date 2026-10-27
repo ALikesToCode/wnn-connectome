@@ -87,7 +87,7 @@ readout mode until a matching runtime exists. Both runs have finished: LA16-targ
 0.67862 versus the ordinary-MSE student's 0.68089, and real-label control B 0.67493. Neither is promoted;
 do not implement a new histogram runtime on these results.
 
-## Expected-magnitude distillation: verified implementation, teacher training
+## Expected-magnitude distillation: teacher complete, matched students running
 
 Let Y be clipped to [-2, 2], W=abs(Y), X the student's causal history, and U=(X,Z) a hypothetical teacher
 context containing X plus privileged future information. Define A(U)=E[W|U]. For any fixed T(U), the
@@ -109,10 +109,15 @@ alpha 1, unchanged GRU128 and P3 settings. Finite teacher context (not all recur
 density error, Gaussian smoothing, binning, in-sample fitting and finite-batch weight normalization can
 break exact equivalence in practice. Source commit a71f50a passes the full CPU suite (185 passed,
 3 CUDA skips), GPU-available focused suite (64 passed), and full-batch real-data GPU integration smoke.
-The full teacher is now training and will publish paired mean/magnitude targets; the matched students
-are not queued until that producer finishes successfully. State: runs/moment_round.json. No new student
-score yet. Keep the same promotion gate and ordinary two-output CPU student; the future-context density
-teacher is never submitted.
+The teacher and paired-target producer completed successfully: all-valid teacher WP 0.74954504,
+training-only future context, never a candidate. Every published packet block passed shape, dtype,
+finiteness and range checks. On the fixed 400 train holdout sequences, expected magnitude correlates
+about 0.481 with abs(Y), with MSE about 0.318 versus 0.413 for a fit-period constant; these use P3 row
+weights, not official scored-mask WP, and calibration is imperfect. Both six-epoch causal students now
+run as native tracked jobs. Their metadata differs only in name and magnitude-weight source; the
+architecture, target packet, seed, train split and optimizer settings match. State: runs/moment_round.json.
+No final student score yet. Keep the same promotion gate and ordinary two-output CPU student; the
+future-context density teacher is never submitted.
 
 All student trials use six epochs and the same train-only protocol. Promote a final B score >=0.68289
 before spending on calibration/export. Teacher-only future-context scores are not student gains. The

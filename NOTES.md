@@ -380,7 +380,7 @@ runs/probes/teacher_fit_gap.{json,npz}. No strong evidence here for large teache
 400 heldout sequences leave wide intervals: this does not prove no overfitting or rule out useful OOF
 gains. Do not automatically spend on two OOF teachers based on an unconfirmed explanation.
 
-Next mechanism, **implementation verified; density teacher now running**: moment-aware privileged
+Next mechanism, **teacher complete; matched causal students running**: moment-aware privileged
 distillation. Keep real-label magnitude weighting as the reference; it is not inherently double counting.
 An ordinary-density teacher learns Gaussian-bin CE with P3 row weights only, then emits four channels:
 weighted conditional mean T0/T1 and expected absolute label A0/A1. For bin centers c and probabilities q,
@@ -410,14 +410,31 @@ allocated / reserved GPU memory: 4.328 / 5.340 GiB. These are implementation che
 Source review confirms ordinary-density CE excludes abs(Y), whereas evaluation retains the real metric.
 A regression test explicitly shows the finite-batch normalized-gradient caveat; defaults are unchanged.
 
-Full producer launched only after these checks: runs/moment_la16_h64s01_e2_v1/, background task
-`bvzb2yfjy`, through blade-testlock with two CPU threads and GPU fraction 0.47. Both teacher fitting and
-exclusive target publication run in that tracked command. Stdout confirms real GPU training beyond batch
-100 of epoch 0. It writes MOMLA16_H64S01_V1 packets valid first, train last. Students remain **not queued**
-until successful producer completion and packet checks. Protocol/state: runs/moment_round.json;
-log: runs/moment_la16_h64s01_e2_v1.stdout.log. Wait for the tracked completion notification, do not launch
-another producer or re-arm the completed eleven-job watcher. No OOF teacher is being trained; no new
-student quality result, runtime branch, archive, or submission-plan change yet.
+Full producer completed successfully (task `bvzb2yfjy`, exit 0):
+runs/moment_la16_h64s01_e2_v1/. Two-epoch all-valid teacher WP rises from 0.74514595 to 0.74954504;
+the last checkpoint is best. These are **future-context teacher scores**, not causal-student gains or
+evidence of meeting the B gate. MOMLA16_H64S01_V1 packets were published valid first, train last.
+Full-file preflight checks every block: finite float16, valid (1873,20000,4), train (10607,20000,4),
+mean targets within [-2,2], magnitude channels within [0,2]. No partial or malformed packet was accepted.
+
+Magnitude diagnostic on the fixed 400 train holdout sequences, using P3+0.05 after warmup (not official
+scored-mask WP): correlations of A with abs(clip(Y)) are 0.48078 / 0.48143. MSE is 0.31848 / 0.31752,
+versus 0.41384 / 0.41275 for the constant mean fitted on the 10,207 fit sequences. Heldout mean A is
+0.75308 / 0.75488 versus true mean magnitude 0.73850 / 0.73685: useful variation but imperfect calibration,
+consistent with the smoothing/estimation caveats. This diagnostic is not a student performance result.
+All-block report: runs/probes/moment_packet_v1.json.
+
+Both six-epoch student jobs are now running through blade-testlock with two CPU threads and GPU fraction
+0.47 each, as native tracked background jobs (not new entries in the old queue):
+- `gru128_momla16_label_e6_v1`, task `bl8c81p1y`, actual-label magnitude control.
+- `gru128_momla16_moments_e6_v1`, task `bnruh4rd4`, paired expected-magnitude treatment.
+Metadata confirms identical architecture/configuration, 227,202 parameters, 10,207 train sequences and
+9,480 optimizer steps; arguments differ ONLY in run name and magnitude-weight source. Both stdout logs
+show active training beyond batch 40 of epoch 0. Evaluate the final six-epoch records, not early peaks.
+Protocol/state: runs/moment_round.json; per-run stdout.log and log.jsonl hold progress/results.
+Wait for the native completion notifications; do not launch duplicates or re-arm the completed eleven-job
+watcher. No OOF teacher is being trained. No final student quality result, runtime branch, archive, or
+submission-plan change yet.
 
 Live manifest: runs/ambitious_round.json. Monitor state: runs/ambitious_watch.json. The local monitor
 reports completed jobs, threshold crossings, failures and stopped workers; re-arm after expiry with:
