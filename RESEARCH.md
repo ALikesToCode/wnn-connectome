@@ -87,7 +87,7 @@ readout mode until a matching runtime exists. Both runs have finished: LA16-targ
 0.67862 versus the ordinary-MSE student's 0.68089, and real-label control B 0.67493. Neither is promoted;
 do not implement a new histogram runtime on these results.
 
-## Expected-magnitude distillation: teacher complete, matched students running
+## Expected-magnitude distillation: completed without promotion
 
 Let Y be clipped to [-2, 2], W=abs(Y), X the student's causal history, and U=(X,Z) a hypothetical teacher
 context containing X plus privileged future information. Define A(U)=E[W|U]. For any fixed T(U), the
@@ -113,11 +113,13 @@ The teacher and paired-target producer completed successfully: all-valid teacher
 training-only future context, never a candidate. Every published packet block passed shape, dtype,
 finiteness and range checks. On the fixed 400 train holdout sequences, expected magnitude correlates
 about 0.481 with abs(Y), with MSE about 0.318 versus 0.413 for a fit-period constant; these use P3 row
-weights, not official scored-mask WP, and calibration is imperfect. Both six-epoch causal students now
-run as native tracked jobs. Their metadata differs only in name and magnitude-weight source; the
-architecture, target packet, seed, train split and optimizer settings match. State: runs/moment_round.json.
-No final student score yet. Keep the same promotion gate and ordinary two-output CPU student; the
-future-context density teacher is never submitted.
+weights, not official scored-mask WP, and calibration is imperfect. Both six-epoch causal students have
+finished: actual-label-weight control all-valid/B 0.68796755/0.68027175, expected-magnitude treatment
+0.68810338/0.68066413. The +0.00039238 B matched difference is small and unreplicated; treatment still
+scores below the original LA16 reference, and neither clears 0.68289. Do not spend on their calibration/export or promote the stronger
+teacher score as a student gain. This tested approximation failed the promotion criterion, not the
+conditional-moment identity or every possible uncertainty-aware method. State: runs/moment_round.json;
+final report: runs/probes/moment_students_final.json. The future-context density teacher is never submitted.
 
 All student trials use six epochs and the same train-only protocol. Promote a final B score >=0.68289
 before spending on calibration/export. Teacher-only future-context scores are not student gains. The

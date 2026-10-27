@@ -380,8 +380,8 @@ runs/probes/teacher_fit_gap.{json,npz}. No strong evidence here for large teache
 400 heldout sequences leave wide intervals: this does not prove no overfitting or rule out useful OOF
 gains. Do not automatically spend on two OOF teachers based on an unconfirmed explanation.
 
-Next mechanism, **teacher complete; matched causal students running**: moment-aware privileged
-distillation. Keep real-label magnitude weighting as the reference; it is not inherently double counting.
+Moment-aware privileged distillation, **completed without promotion**:
+keep real-label magnitude weighting as the reference; it is not inherently double counting.
 An ordinary-density teacher learns Gaussian-bin CE with P3 row weights only, then emits four channels:
 weighted conditional mean T0/T1 and expected absolute label A0/A1. For bin centers c and probabilities q,
 A=sum(q*abs(c)) and T=sum(q*abs(c)*c)/A. A symmetric uncertain forecast can have T=0 while A is large;
@@ -424,17 +424,18 @@ versus 0.41384 / 0.41275 for the constant mean fitted on the 10,207 fit sequence
 consistent with the smoothing/estimation caveats. This diagnostic is not a student performance result.
 All-block report: runs/probes/moment_packet_v1.json.
 
-Both six-epoch student jobs are now running through blade-testlock with two CPU threads and GPU fraction
-0.47 each, as native tracked background jobs (not new entries in the old queue):
-- `gru128_momla16_label_e6_v1`, task `bl8c81p1y`, actual-label magnitude control.
-- `gru128_momla16_moments_e6_v1`, task `bnruh4rd4`, paired expected-magnitude treatment.
+Both six-epoch student commands completed with exit 0, using two CPU threads and GPU fraction 0.47 each:
+- `gru128_momla16_label_e6_v1`, task `bl8c81p1y`: final all-valid 0.68796755 / B 0.68027175.
+- `gru128_momla16_moments_e6_v1`, task `bnruh4rd4`: final all-valid 0.68810338 / B 0.68066413.
 Metadata confirms identical architecture/configuration, 227,202 parameters, 10,207 train sequences and
-9,480 optimizer steps; arguments differ ONLY in run name and magnitude-weight source. Both stdout logs
-show active training beyond batch 40 of epoch 0. Evaluate the final six-epoch records, not early peaks.
-Protocol/state: runs/moment_round.json; per-run stdout.log and log.jsonl hold progress/results.
-Wait for the native completion notifications; do not launch duplicates or re-arm the completed eleven-job
-watcher. No OOF teacher is being trained. No final student quality result, runtime branch, archive, or
-submission-plan change yet.
+9,480 optimizer steps; arguments differ ONLY in run name and magnitude-weight source. Treatment minus
+control is +0.00039238 B. Relative to the original LA16 reference, treatment's delta is -0.00022347
+and control's -0.00061585. Neither meets 0.68289. No bootstrap/seed replication was spent on this sub-gate
+comparison; do not claim the small matched difference is significant. Use final epochs, not early peaks.
+Decision: no fine-tuning, readout, export, archive or submission of either model. Better noncausal density
+teacher WP and useful magnitude prediction did not translate to a qualifying causal student here.
+Protocol/state: runs/moment_round.json; final report: runs/probes/moment_students_final.json.
+No live moment-training tasks remain. Best validated calibrated B stays 0.68417; no submission-plan change.
 
 Live manifest: runs/ambitious_round.json. Monitor state: runs/ambitious_watch.json. The local monitor
 reports completed jobs, threshold crossings, failures and stopped workers; re-arm after expiry with:
