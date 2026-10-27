@@ -514,9 +514,16 @@ show active training beyond batch20 of epoch0. Persistent workers avoid an arbit
 cutoff; at most two full fits run together.
 State/protocol: runs/architecture_round.json. The original queue observer manifest was append-only
 extended from 11 completed jobs to 13 (adding only these two minGRUs; standalone moment/OFI runs stay
-separate). Observer task `b05271hz4` waits up to two hours for final records/failures. If that observer
-times out, it does NOT stop training: inspect recorded progress/worker health once and re-arm the same
-observer, never duplicate the fits. No new minGRU B score has been used for selection.
+separate). Observer task `b05271hz4` reached its maximum two-hour runtime and was stopped. It was NOT
+restarted, following the runtime completion notice. This killed only the observer, not the persistent
+training processes; do not restart either fit or apply the older observer-rearming recipe below.
+
+Health check 2026-10-27 16:42 UTC: both workers active, no minGRU END records yet, and both stdout files
+updated within 40 seconds. Each has 4/6 complete epoch records: ordinary-gate B 0.68027787, tau512 B
+0.67999288. These are PARTIAL scores, not final results or promotion decisions. The remaining epochs
+continue under the existing workers. No live score observer remains; on the next thread wake, inspect
+queue exit codes and all six records directly before applying the unchanged gate. Current protocol and
+last-check state are in runs/architecture_round.json. No new minGRU B score has been used for selection.
 References: https://arxiv.org/html/1011.6402v3 and https://arxiv.org/html/1907.06230v2.
 Those studies relate flow to contemporaneous price changes, not this competition's future anonymized
 targets. Strictly increasing within-column price transforms preserve comparisons, but clipping can hide
