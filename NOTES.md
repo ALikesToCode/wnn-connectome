@@ -682,7 +682,7 @@ Full local pipeline on gru128_ens6_e6 (last.pt): valid-A fine-tune (4 epochs, lr
 **0.68484 (LA16) / 0.68487 (ENS6)**, the new best validated B (previous 0.68417). The gain shrinks along the
 pipeline: +0.00147 base, +0.0011 fine-tuned, +0.0007 with head. Head file runs/heads/ens6_A.npz.
 Fine-tune schedule at alpha 0.5 (LA16 student, 3 seeds): 2 epochs 0.68234, 4 epochs 0.68264, 8 epochs 0.68264,
-lr 1e-3 for 4 epochs worse (0.68146 / 0.68174). Keep 4 epochs at lr 3e-4.
+lr 1e-3 for 4 epochs worse (0.68146 / 0.68174 / 0.68176). Keep 4 epochs at lr 3e-4.
 Production: `gru128_ens6_ftall` (all-valid fine-tune, ENS6 alpha 0.5) and all-valid base readout
 runs/heads/ens6_all.npz (in-sample all-valid 0.70074 -> 0.70271; not evidence). Packed with the train-only
 base as slots 4-5 of the 2026-10-28 plan. Two GRU256 teacher members (LA16, LA16ENS targets) are training
