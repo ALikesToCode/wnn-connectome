@@ -306,7 +306,9 @@ new production model on this evidence. Hist-label supervision has a modest posit
 material gain sought here. Commands 5/9 and 6/9 also finish below the gate: histogram-teacher auxiliary
 supervision 0.68764 / 0.68081 (all-valid / B); teacher-magnitude-weighted distillation 0.68090 / 0.67333.
 The latter loses about 0.00756 B, so retain true-label magnitude weights rather than assuming teacher
-weights are better. The direct-histogram trials below already retain the original label/P3 weighting.
+weights are better. Original command 7 also finishes negatively: uniform-magnitude distillation reaches
+0.68640 / 0.67911, about -0.00178 B versus the reference. Both magnitude-weight ablations fail to improve;
+the direct-histogram trials below already retain the original label/P3 weighting.
 
 Histogram-readout probe preregistered before B evaluation: expectation of 64 bin midpoints, with a
 per-target convex blend selected using ONLY valid A from {0, .25, .5, .75, 1}. The probe streamed
