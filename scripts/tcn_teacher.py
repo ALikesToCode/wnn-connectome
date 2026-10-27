@@ -67,7 +67,7 @@ def predict(model, split, idx, dev, batch=16, amp=torch.bfloat16):
     out = np.empty((len(idx), T, 2), np.float16)
     batches = [idx[i:i + batch] for i in range(0, len(idx), batch)]
     pos = 0
-    for x, _, _ in Prefetcher(split, batches):
+    for x, _, _ in Prefetcher(split, batches, reuse=True):
         with torch.autocast("cuda", dtype=amp):
             p = model(x.to(dev, non_blocking=True))
         out[pos:pos + len(x)] = p.float().cpu().numpy().astype(np.float16)
@@ -146,7 +146,7 @@ def main():
         perm = rng.permutation(tr_idx)
         batches = [perm[i:i + args.batch] for i in range(0, len(perm) - args.batch + 1, args.batch)]
         t0, run, n = time.time(), 0.0, 0
-        for bi, (x, y, _, p) in enumerate(Prefetcher(train, batches, with_p=True)):
+        for bi, (x, y, _, p) in enumerate(Prefetcher(train, batches, with_p=True, reuse=True)):
             x, y = x.to(dev, non_blocking=True), y.to(dev, non_blocking=True)
             rw = (p.to(dev, non_blocking=True).float() + args.row_floor)[:, WARMUP:, None]
             with torch.autocast("cuda", dtype=torch.bfloat16):
