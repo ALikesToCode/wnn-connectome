@@ -606,6 +606,31 @@ take ~10 distinct values per sequence" is too narrow: counts vary from ~17 to ~1
   falls with event density (corr of logs -0.654) while event half-life rises slightly (+0.168). The
   horizon is fixed neither in rows nor in i0 book events, so a pure event clock is not obviously right.
 
+### Where the remaining error lives: 25-student anatomy and level probe (2026-10-27)
+
+scripts/student_anatomy.py over 25 causal students' last.pt (all valid, TF32 off; every individual B
+matches its log within 1e-6). Report: runs/probes/student_anatomy_v1.{json,npz}.
+- **Little variance left to average.** Pairwise prediction correlation on B: median 0.9936, min 0.981.
+  Equal-weight all-25 ensemble B 0.68243; Caruana selection on A only (6 distinct models) B 0.68297,
+  +0.00208 over gru128_la16a1_e6 (sequence bootstrap 95% [+0.00137, +0.00306]). Below the +0.003 bar
+  for ensemble/born-again distillation: the error is shared bias, not student variance.
+- **Sequence level matters.** Replacing each sequence's |y|-weighted mean prediction by the realized mean
+  (oracle) lifts B 0.68089 -> 0.71687. Student levels correlate 0.844 / 0.875 with realized levels and
+  are under-dispersed (sd ratio 0.80 / 0.85); level-only predictions score 0.37, within-only 0.57.
+- Position (10 equal buckets) shows no warm-up trend (0.650-0.705, unordered). Event density does:
+  i0 change-rate terciles score 0.625 / 0.649 / 0.734 (low / mid / high). Covariance is not concentrated
+  (top 10% of rows carry 30% of it).
+scripts/level_probe.py (ridge fit on A, scored on B by exact level replacement; not causal, diagnostic):
+- Rescaling the student's own levels: B 0.68117 (+0.0003). Adding density: 0.68187 (+0.0010).
+- Whole-sequence input summaries (112 means, stds, mean |row change|; NON-causal) add nothing (0.68060);
+  alone they reach level corr only 0.77 / 0.79. First-2,000-row summaries hurt (0.67221, overfit).
+- Lookahead-teacher levels do know more: corr 0.871 / 0.894 (LA16) and 0.909 / 0.930 (LA64); student +
+  LA16 level gives B 0.69116, + LA64 0.70020.
+Conclusion: the missing level is future information carried by the teachers' lookahead, not a static
+long-memory sequence context the student fails to compute. Sequence-summary inputs or a level head on
+input statistics are unlikely to move B; this rules out the cheap version of "long context" fixes.
+Public leaderboard 2026-10-27 ~18:30 UTC: 1st 0.67434, 10th 0.67106, 50th 0.66617; ours 0.66004 (217/5526).
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
