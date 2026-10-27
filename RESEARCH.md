@@ -52,11 +52,10 @@ The next batch is deliberately broader than fine-tune tuning:
 - **Teacher averaging:** preregister a neighboring-horizon/causal blend and an independent-seed average,
   rather than searching blend coefficients on B. The new seed teacher is also trained longer, so its
   effect is not a pure seed ablation.
-- **Nonlinear residual readout:** an independent CPU experiment fits shallow boosted trees on the frozen
-  GRU's current prediction/hidden state and current book features. Sequence-level tuning stays inside A;
-  compare B against the existing ridge head, not just the bare backbone. This differs from the failed
-  raw-feature GBDT teacher and does not hold predictions constant between events. Runtime integration
-  is conditional on a measured gain; no tree model is submission-ready yet.
+- **Nonlinear residual readout:** the independent CPU experiment finished negatively: B 0.68091325
+  versus the bare GRU 0.68088838 and existing ridge head 0.68307958. Two shallow-tree configurations were
+  selected entirely inside A; B was evaluated after serializing final heads. This differs from the old
+  event-held raw-feature GBDT, but still gives no useful gain. Do not integrate this tested tree readout.
 
 Additional primary-source motivation:
 - [Takamoto et al., regression knowledge distillation](https://arxiv.org/html/2002.12597) separates noisy
@@ -105,10 +104,14 @@ frozen post-hoc readout. Historical replay at one previously tested ratio was al
 - [Predictorium reconstruction example](https://github.com/msrishav-28/wunder-fund-LOB-fairy-predictorium)
   motivates testing whether past labels can be approximated from newly observed inputs.
 
-Our true delayed-label oracle has substantial gains at delay 16 or 64, but using the tested LA16
-reconstructor makes every correction in the tested grid worse. True labels are a diagnostic only;
-never put them or current/future validation targets into submitted inference. This failure rejects
-that reconstructor and grid, not all possible online adaptation.
+Our true delayed-label oracle has substantial gains at delay 16 or 64, but using reconstructed labels
+makes every correction in the tested grid worse. The original LA16 probe was followed by stronger
+LA64/LA256 labels (sample correlation 0.82581 / 0.93492), restricted to causal availability delays >=64 /
+>=256 respectively. Even their best tested deltas are negative, -0.00340 / -0.01075 on the same 400-B
+sample. Better reconstructed-label correlation alone does not validate an online correction mechanism.
+True labels remain a diagnostic only; never put them or current/future validation targets into submitted
+inference. These failures reject the tested reconstructors and fixed bias/affine updates, not all learned
+online adaptation.
 
 ## Representation changes still worth discriminating
 

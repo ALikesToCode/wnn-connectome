@@ -294,14 +294,17 @@ First full combined suite: 95 passed; after adding book/MLP compatibility and it
 final combined suite: **96 passed**, one read-only-array warning. All 7 book tests and the real-data
 combined training smoke run pass. This verifies implementation paths, not candidate performance.
 
-A separate CPU-side nonlinear residual-readout experiment is also running. It fits shallow boosted trees
-on current raw/book features and the frozen train-only GRU's causal hidden state/prediction, with
-sequence-level tuning entirely within A, then one B evaluation. This is not the earlier raw-feature
-GBDT that held outputs between events. Compare against base + ridge B 0.68308; >=0.68508 is the integration
-threshold. New sources are restricted to scripts/tree_readout.py and tests/test_tree_readout.py; no CPU
-submission runtime or plan changes until measured. Target <=4 CPU threads and a small one-pass inference
-allocation, without interfering with the two GPU trainers. Result delivery is automatic; do not duplicate
-this experiment. Delegated task ID:
+CPU-side nonlinear residual readout completed: **negative**. Frozen base B 0.68088838, existing A-fit
+ridge 0.68307958, new trees 0.68091325. Tree minus base +0.00002486, paired 95% [-0.00005971, +0.00011494];
+tree minus ridge -0.00216633, 95% [-0.00423631, -0.00094075]. Do not integrate or submit it.
+The probe used 306 current-row features (prediction, causal hidden state, raw inputs, book summaries),
+advanced the GRU on every row, and selected two shallow-tree configurations entirely within A (702 fit /
+234 stopping sequences). Final all-A refit chose one tree per target, 80 total nodes, before scoring B
+once. Thus it is a distinct negative result from the earlier event-held raw-feature GBDT, not a proof
+against all nonlinear heads. Runtime 550.7 s, peak RSS 6.59 GiB, GPU reserved peak 146 MiB, four CPU threads.
+Source/test commit 1e94595; artifacts in runs/tree_readout/grula16e6_A/, especially report.json and
+B_sequence_moments.npz. The child reported a CPU-only suite of 100 passed / 3 CUDA-dependent skipped.
+No backbone, CPU runtime, or submission plan changed. Completed task ID:
 `node:delegated-task:command%3Amcp%3Ad581a189-35f0-42bd-8952-313ab09265e9%3Adelegate-task%3Aconnectome-tree-readout-r1`.
 
 Live manifest: runs/ambitious_round.json. Monitor state: runs/ambitious_watch.json. The local monitor
@@ -319,6 +322,19 @@ probe (batch 16, chunk 1000, two repeats) measured FP32 / BF16 seconds per forwa
 128 width 0.0766 / 0.1318; 192 width 0.4564 / 0.6655. BF16 was slower here; keep the preregistered FP32
 student trials unchanged rather than confounding them with a precision switch. The watcher now also
 emits progress every two completed epochs, while preserving final-result and failure reporting.
+
+Stronger delayed-label reconstruction probe: also **negative**. On the same 400 sorted B sequences
+and old LSTM base as the earlier oracle (sample base 0.66914), LA64 reconstructed labels correlate
+0.82581 with truth; LA256 labels 0.93492. Nevertheless every tested bias/affine correction loses:
+LA64 best tested delta -0.00340, LA256 -0.01075. Only legal delays were tested (LA64: 64/256/1024;
+LA256: 256/1024), with four half-lives and two shrinkage strengths from the existing grid. Generator
+metadata was checked: centered=False, declared lookahead matches 64/256. This does not justify spending
+on a compact reconstructor for that fixed update family. It does not reject all learned online adaptation.
+Log: runs/probes/oracle_stronger_labels.log. scripts/delayed_label_oracle.py now accepts explicit delays
+and rejects any delay shorter than the declared generator lookahead; prefix/negative-control tests cover
+why that restriction is necessary. The 7 new oracle tests and 7 tree-readout tests pass. Final combined
+suite after these probes: **110 passed**, with the existing read-only-array and LightGBM sliced-array
+memory warnings. No new submission candidate from either CPU-side branch.
 
 ## Prior art (checked 2026-10-27)
 
