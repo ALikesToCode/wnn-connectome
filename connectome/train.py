@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from connectome.data import WARMUP, Prefetcher, Split, T, holdout_split
+from connectome.data import ROOT, WARMUP, Prefetcher, Split, T, holdout_split
 from connectome.metric import evaluate
 from connectome.model import ModelConfig, SeqModel
 
@@ -148,6 +148,9 @@ def main():
     ap.add_argument("--fe-evd", action="store_true",
                     help="change since the last i0 price event (non-i0-price columns) and that event's i0 jump, held")
     ap.add_argument("--fe-ext", action="store_true", help="price columns minus running max / min, and the running range")
+    ap.add_argument("--seq-weight", default="",
+                    help="resample train sequences each epoch by data/train/<NAME>_seqw.npy (scripts/period_weights.py)")
+    ap.add_argument("--seq-weight-pow", type=float, default=1.0, help="temper the sequence weights: w ** pow")
     ap.add_argument("--aug-noise", type=float, default=0.0, help="Gaussian noise std added to raw inputs (training)")
     ap.add_argument("--aug-group-drop", type=float, default=0.0,
                     help="probability of zeroing each raw feature group of a training sequence")
@@ -228,6 +231,7 @@ def main():
         rb = np.random.default_rng(1000 + args.bag_seed)
         tr_idx = np.sort(rb.choice(tr_idx, int(len(tr_idx) * args.bag_frac), replace=False))
     sources = [] if args.no_train_data else [(train, tr_idx)]
+    seq_w = np.load(ROOT / "train" / f"{args.seq_weight}_seqw.npy") ** args.seq_weight_pow if args.seq_weight else None
     if args.train_on_valid:
         vi = {"all": np.arange(valid.n), "B": VALID_B}.get(args.train_on_valid,
                                                            np.setdiff1d(np.arange(valid.n), VALID_B))
@@ -265,6 +269,9 @@ def main():
         jobs = []
         for split, idx in sources:
             perm = rng.permutation(idx)
+            if seq_w is not None and split is train:
+                pw_ = seq_w[idx] / seq_w[idx].sum()
+                perm = rng.choice(idx, size=len(idx), replace=True, p=pw_)
             jobs += [(split, perm[i:i + args.batch]) for i in range(0, len(perm) - args.batch + 1, args.batch)]
         order = rng.permutation(len(jobs))
         t0 = time.time()
