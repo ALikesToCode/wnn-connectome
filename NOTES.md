@@ -175,6 +175,26 @@ Takeaways:
 - Fine-tune length on A (lr 2e-4), B without / with the head: 8 epochs 0.67943 / 0.68076, 12 epochs
   0.67904 / 0.68024, 16 epochs 0.67781 / 0.67898. The head adds +0.0012-0.0013 at every length.
 
+## How far can this go (2026-10-27)
+
+- Public vs local for the five train-only submissions: public ~ all-valid - 0.028, corr 0.90 (B 0.895).
+  Valid subsets ranked by the period classifier (scripts/shift_proxy.py) do not track the public score
+  better: 50% most train-like 0.972 but 25% / 10% most train-like 0.893 / 0.887, least train-like 0.78 and
+  below. With 5 points no subset beats plain valid. First place (0.674) ~ all-valid 0.70 for a train-only
+  model; lstm128_kd12 is at 0.685.
+- Ensemble ceiling: greedy weights over 27 train-only models reach all-valid 0.68623 (B 0.67875) vs 0.68526
+  for the best single. Data scaling (GRU baseline protocol, equal steps): 2,500 sequences B 0.66187, 5,000
+  0.67241, ~9,500 0.67511; adding valid's 1,873 would be worth ~+0.001.
+- Non-causal ceiling: a dilated TCN that sees +-1023 rows (scripts/tcn_teacher.py --center) reaches valid
+  0.990 / B 0.990. The targets are almost a deterministic function of the next few hundred rows of input;
+  the causal ~0.68 is the unpredictability of that future. Lookahead 16 rows (--lookahead 16): 0.744 after
+  one epoch. 0.8 is not reachable by any causal model.
+- Delayed-label oracle (scripts/delayed_label_oracle.py, 400 B sequences, base 0.66914): correcting each
+  prediction by the decayed mean residual of rows whose TRUE labels are H rows old gives +0.131 at H 16,
+  +0.081 at H 64, +0.013 at H 256, negative at H 1024. With labels from the 16-row lookahead model (r 0.728
+  with the truth), every setting loses (-0.0015 to -0.011): labels cannot be rebuilt fast enough for
+  within-sequence correction.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.

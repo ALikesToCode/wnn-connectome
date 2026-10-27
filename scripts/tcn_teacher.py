@@ -25,9 +25,10 @@ from connectome.train import RUNS, VALID_B, weighted_mse
 
 
 class TCN(nn.Module):
-    def __init__(self, channels=128, kernel=3, dilations=tuple(2 ** i for i in range(10)), nf=224):
+    def __init__(self, channels=128, kernel=3, dilations=tuple(2 ** i for i in range(10)), nf=224, center=False,
+                 lookahead=0):
         super().__init__()
-        self.kernel, self.dilations = kernel, dilations
+        self.kernel, self.dilations, self.center, self.lookahead = kernel, dilations, center, lookahead
         self.register_buffer("feat_mean", torch.zeros(nf))
         self.register_buffer("feat_std", torch.ones(nf))
         self.inp = nn.Conv1d(nf, channels, 1)
@@ -44,10 +45,16 @@ class TCN(nn.Module):
         return ((f - self.feat_mean) / self.feat_std).transpose(1, 2)
 
     def forward(self, x):
+        if self.lookahead:
+            # row t sees rows up to t + lookahead (the last row repeats past the end)
+            L = self.lookahead
+            x = torch.cat([x[:, L:], x[:, -1:].expand(-1, L, -1)], 1)
         h = self.inp(self.features(x))
         s = 0
         for conv, res, skip, d in zip(self.convs, self.res, self.skip, self.dilations):
-            a, b = conv(F.pad(h, ((self.kernel - 1) * d, 0))).chunk(2, 1)
+            span = (self.kernel - 1) * d
+            pad = (span // 2, span - span // 2) if self.center else (span, 0)
+            a, b = conv(F.pad(h, pad)).chunk(2, 1)
             g = torch.tanh(a) * torch.sigmoid(b)
             h = h + res(g)
             s = s + skip(g)
@@ -92,6 +99,9 @@ def main():
     ap.add_argument("--p-name", default="P3")
     ap.add_argument("--row-floor", type=float, default=0.05)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--lookahead", type=int, default=0, help="non-causal probe: row t also sees the next N rows")
+    ap.add_argument("--center", action="store_true",
+                    help="non-causal: each row also sees as many future rows as past ones (an upper-bound probe)")
     ap.add_argument("--write-teacher", default="", help="also write data/{train,valid}/<NAME>.npy")
     args = ap.parse_args()
     mem_frac = float(os.environ.get("CONNECTOME_MEM_FRAC", "0"))
@@ -107,7 +117,7 @@ def main():
     train, valid = Split("train", args.p_name), Split("valid", args.p_name)
     tr_idx, _ = holdout_split(train.n, 400, seed=0)
     dil = tuple(2 ** i for i in range(args.levels)) * args.stacks
-    model = TCN(args.channels, args.kernel, dil).to(dev)
+    model = TCN(args.channels, args.kernel, dil, center=args.center, lookahead=args.lookahead).to(dev)
     with torch.no_grad():
         x = torch.from_numpy(train.batch(tr_idx[:48])[0]).to(dev)
         f = torch.cat([x, torch.cat([torch.zeros_like(x[:, :1]), x[:, 1:] - x[:, :-1]], 1)], -1)
@@ -118,7 +128,8 @@ def main():
     rf = 1 + (args.kernel - 1) * sum(dil)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"{args.name}: {n_params} params, receptive field {rf} rows", flush=True)
-    cfg = dict(channels=args.channels, kernel=args.kernel, dilations=list(dil))
+    cfg = dict(channels=args.channels, kernel=args.kernel, dilations=list(dil), center=args.center,
+               lookahead=args.lookahead)
     if args.epochs:     # --epochs 0 --write-teacher NAME only writes predictions from an existing best.pt
         (out / "meta.json").write_text(json.dumps(dict(args=vars(args), config=cfg, params=n_params), indent=1))
 
