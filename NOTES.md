@@ -665,6 +665,19 @@ Students fine-tuned on A from gru128_la16a1_e6 (4 epochs, lr 3e-4, batch 64), B 
 The adapted teacher is consistently worse (paired -0.00056; seed spread ~0.00004): rejected. Within the
 valid fine-tune, more true-label weight is better (alpha 0.5 beats 1.0 by +0.00105), so lower alphas are
 being checked. Report: runs/teacher_adapt_LA16VA.json; runs/ftA_*.
+Label share in the valid-A fine-tune, LA16 teacher, mean of 3 seeds: alpha 1.0 0.68159, 0.5 **0.68264**,
+0.25 0.68239, 0 (labels only) 0.68174. The existing alpha 0.5 is the optimum; no change.
+
+Ensemble distillation (2026-10-27): ENS6 = the A-selected Caruana ensemble of the anatomy probe (gru192_la16,
+la16_book, la16ens, momla16_moments, momla16_label, la64a1; weights 2/7, 1/7 x 5; last.pt; B 0.68297),
+written with scripts/teacher_preds.py. Reference six-epoch GRU128 protocol, train only, final epoch:
+- `gru128_ens6_e6` (ENS6, alpha 1): all-valid 0.68938 / **B 0.68236** (+0.00147 vs 0.68089); best train-only
+  single so far, below the 0.68289 gate. It keeps ~70% of the ensemble's gain at single-model cost; its
+  final train loss 0.0018 shows a GRU128 fits a causal teacher almost exactly, so teacher quality, not
+  student capacity, is now the limit. Epoch path 0.67839 -> 0.68236 (reference 0.674 -> 0.68089).
+- `gru128_mix_la16_ens6_e6` (0.5 LA16 + 0.5 ENS6): 0.68899 / B 0.68189.
+B is clean of selection: ensemble members and weights were chosen on A only. Pipeline test (valid-A
+fine-tune + readout on this student) and two GRU256 teacher members are queued.
 Public leaderboard 2026-10-27 ~18:30 UTC: 1st 0.67434, 10th 0.67106, 50th 0.66617; ours 0.66004 (217/5526).
 
 ## Prior art (checked 2026-10-27)
