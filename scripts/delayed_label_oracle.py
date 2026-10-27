@@ -6,6 +6,8 @@ reconstruction, but does not establish that sufficiently accurate labels can be 
 
 uv run python scripts/delayed_label_oracle.py runs/lstm128_kd12/best.valid.npy [--labels runs/x/best.valid.npy]
 --labels replaces the true labels used for the corrections (not for scoring), e.g. by reconstructed ones.
+For a lookahead-L label generator, declare --label-lookahead L and use --delays L ...; smaller delays leak
+future input. This diagnostic does not establish the cost or accuracy of a deployable causal reconstructor.
 """
 import argparse
 
@@ -51,12 +53,26 @@ def moments(p, y, m, sel):
     return float(np.mean([_wp_from_moments(s[:, k]) for k in range(2)]))
 
 
+def validate_delays(delays, lookahead):
+    """A reconstructed label at u is unavailable until u + its generator's lookahead."""
+    if lookahead < 0 or not delays or any(h < 0 or h < lookahead for h in delays):
+        raise ValueError("delays must be nonnegative and at least the label generator's lookahead")
+    return tuple(delays)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("preds")
     ap.add_argument("--labels", default="", help="labels used for the corrections (default: true labels)")
     ap.add_argument("--seqs", type=int, default=400, help="valid-B sequences to use")
+    ap.add_argument("--delays", nargs="+", type=int, default=[16, 64, 256, 1024])
+    ap.add_argument("--label-lookahead", type=int, default=0,
+                    help="declare cached label generator's future context; all delays must be at least this")
     args = ap.parse_args()
+    try:
+        delays = validate_delays(args.delays, args.label_lookahead)
+    except ValueError as e:
+        ap.error(str(e))
     dev = torch.device("cuda")
     idx = np.sort(VALID_B)[:args.seqs]
     Y = torch.from_numpy(np.load(ROOT / "valid" / "Y.npy", mmap_mode="r")[idx]).to(dev).double()
@@ -75,7 +91,7 @@ def main():
     w[:, :WARMUP] = 0
     r = lab - P.clamp(-2, 2)
     pc = P.clamp(-2, 2)
-    for H in (16, 64, 256, 1024):
+    for H in delays:
         for hl in (300, 1000, 3000, 20000):
             lam = 0.5 ** (1 / hl)
             # weighted regression of label on [1, p] over rows known by now, with forgetting, shrunk to identity
