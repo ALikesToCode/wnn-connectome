@@ -196,6 +196,11 @@ Takeaways:
   within-sequence correction.
 - Lookahead curve (TCN, past 2047 rows + next L rows, 2 epochs, valid): L 16 0.748, L 64 0.836, L 256 0.932
   (1 epoch), +-1023 0.990. The target summarizes several hundred rows of future input.
+- Lookahead-teacher distillation (learning with privileged information): a TCN that sees the next 16 rows
+  (tcn_la16, valid 0.748) writes targets for train (`--write-teacher LA16`); a causal GRU student trained on
+  them (baseline protocol, alpha 1.0) reaches valid 0.68717 / B 0.68024, vs 0.68217 / 0.67511 on labels and
+  0.68541 / 0.67796 with the causal 12-model teacher T12. Alpha 0.5: 0.68622 / 0.67912. The teacher removes
+  target noise the student cannot predict anyway; the student stays causal. Best train-only model so far.
 - Ideas from the 2026-10-27 paper/competition survey, tested: label-free subspace alignment of the head
   input (SSA, scripts/ssa_probe.py) changes B by <= 0.0001; with a linear head a mean shift only offsets
   predictions, which global Pearson ignores. Shrinking predictions where 12 models disagree,
