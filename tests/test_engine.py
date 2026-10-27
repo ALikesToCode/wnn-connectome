@@ -560,3 +560,26 @@ def test_accuracy_mask_convention(scratch, monkeypatch):
     assert report["max_abs_difference"] >= 100
     assert report["max_abs_difference_scored"] == 0
     assert report["scored_rows"] == 20_000 - 99 - 100
+
+
+def test_readout_head(validation, scratch):
+    from connectome.readout import Head, book_summaries, design
+
+    cfg = ModelConfig(rnn="lstm", d_in=64, hidden=64, layers=1, ema_alphas=(0.1,))
+    model = make_model(cfg, 17)
+    rows = np.array(validation[3][:3000])
+    p = reference(model, rows)
+    rng = np.random.default_rng(3)
+    x = torch.from_numpy(rows)
+    xmean, xstd = x.mean(0), x.std(0) + 0.1
+    signs = torch.from_numpy(rng.choice([-1.0, 1.0], 112).astype(np.float32))
+    f = design(torch.from_numpy(p), book_summaries(x, xmean, xstd, signs))
+    arrays = dict(xmean=xmean.numpy(), xstd=xstd.numpy(), signs=signs.numpy(), fmean=f.mean(0).numpy(),
+                  fstd=(f.std(0) + 1e-3).numpy(),
+                  coef=(0.02 * rng.standard_normal((2, f.shape[1] + 1))).astype(np.float32))
+    np.savez(scratch / "head.npz", **arrays)
+    directory = export_submission([model], [1.0], scratch / "readout", readout=scratch / "head.npz")
+    actual = stream(load(directory), rows, 0)[99:]
+    expected = Head(arrays)(torch.from_numpy(p), x).numpy()[99:]
+    assert np.abs(expected - p[99:]).max() > 0.01  # the head changes the output
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=2e-4)

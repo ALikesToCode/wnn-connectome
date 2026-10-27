@@ -252,6 +252,7 @@ def export_submission(
     out_dir,
     weights_dtype="fp32",
     gate_layout="separate",
+    readout=None,
 ):
     """Write compact/fp32 weights, configuration, runtime and solution.py.
 
@@ -287,7 +288,14 @@ def export_submission(
     _fuse_gates(config, arrays)
     _quantize(config, arrays)
     directory = Path(out_dir)
-    names = ("solution.py", "connectome_engine.py", "config.json", "model.npz")
+    names = ("solution.py", "connectome_engine.py", "config.json", "model.npz", "readout.npz")
+    if readout is not None:
+        # fitted head from scripts/readout_head.py, applied to the ensemble output
+        with np.load(readout) as archive:
+            head = {key: np.asarray(archive[key], np.float32) for key in ("xmean", "xstd", "signs", "fmean", "fstd", "coef")}
+        if head["coef"].shape != (2, len(head["fmean"]) + 1) or not all(np.isfinite(v).all() for v in head.values()):
+            raise ValueError("malformed readout head")
+        config["readout"] = "readout.npz"
     for name in names:
         if (directory / name).exists():
             raise FileExistsError(directory / name)
@@ -296,6 +304,8 @@ def export_submission(
     (directory / "connectome_engine.py").write_text(Path(engine.__file__).read_text())
     (directory / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     np.savez(directory / "model.npz", **arrays)
+    if readout is not None:
+        np.savez(directory / "readout.npz", **head)
     return directory
 
 
@@ -312,6 +322,7 @@ def main():
     parser.add_argument(
         "--gate-layout", choices=("separate", "fused"), default="separate"
     )
+    parser.add_argument("--readout", type=Path, help="head .npz from scripts/readout_head.py")
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
@@ -326,7 +337,7 @@ def main():
     )
     print(
         export_submission(
-            models, weights, args.out, args.weights_dtype, args.gate_layout
+            models, weights, args.out, args.weights_dtype, args.gate_layout, args.readout
         )
     )
 

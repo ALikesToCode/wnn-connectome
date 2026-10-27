@@ -329,6 +329,82 @@ def _step(
             output[j] += mix[m, 0] * prediction
 
 
+def _readout(x, p, xmean, xstd, signs, fmean, fstd, coef, phi, out):
+    """Conditional readout of connectome.readout for one row: out = clip(p + c0 + C . clip(z(phi), 20), 2)."""
+    for inst in range(2):
+        off = 52 * inst
+        k = 7 + 32 * inst
+        sb = 0.0
+        sa = 0.0
+        mb = 0.0
+        ma = 0.0
+        zb = 0.0
+        za = 0.0
+        for j in range(22):
+            c = off + 22 + j
+            vz = (x[c] - xmean[c]) / xstd[c]
+            v = np.exp(min(max(vz, -4.0), 4.0))
+            if j < 11:
+                sb += v
+                mb = max(mb, v)
+                zb += vz
+            else:
+                sa += v
+                ma = max(ma, v)
+                za += vz
+        phi[k] = sb / (sb + sa)
+        phi[k + 1] = np.log(sb / sa)
+        phi[k + 2] = mb / sb
+        phi[k + 3] = ma / sa
+        phi[k + 4] = zb / 11.0
+        phi[k + 5] = za / 11.0
+        qs = 0.0
+        qb = 0.0
+        qmax = -1e300
+        qmin = 1e300
+        for j in range(22):
+            c = off + j
+            q = (x[c] - xmean[c]) / xstd[c] * signs[c]
+            phi[k + 6 + j] = q
+            qs += q
+            if j < 11:
+                qb += q
+            qmax = max(qmax, q)
+            qmin = min(qmin, q)
+        common = qs / 22.0
+        ss = 0.0
+        for j in range(22):
+            phi[k + 6 + j] -= common
+            ss += phi[k + 6 + j] * phi[k + 6 + j]
+        phi[k + 28] = common
+        phi[k + 29] = qb / 11.0 - (qs - qb) / 11.0
+        phi[k + 30] = np.sqrt(ss / 22.0)
+        phi[k + 31] = qmax - qmin
+    p0 = min(max(p[0], -2.0), 2.0)
+    p1 = min(max(p[1], -2.0), 2.0)
+    phi[0] = p0
+    phi[1] = p1
+    phi[2] = p0 * p0
+    phi[3] = p1 * p1
+    phi[4] = p0 * p1
+    phi[5] = p0 * p0 * p0
+    phi[6] = p1 * p1 * p1
+    for j in range(64):
+        g = phi[7 + j]
+        phi[71 + j] = p0 * g
+        phi[135 + j] = p1 * g
+        phi[199 + j] = abs(g)
+        phi[263 + j] = g * g
+    for t in range(2):
+        acc = coef[t, 0]
+        for j in range(phi.shape[0]):
+            acc += coef[t, j + 1] * min(max((phi[j] - fmean[j]) / fstd[j], -20.0), 20.0)
+        out[t] = min(max(p[t] + acc, -2.0), 2.0)
+
+
+_readout_jit = _jit(_readout)
+
+
 def _buffers(config, matrices, vectors, scales):
     """Flatten legacy/export arrays once; the row call unboxes four arrays."""
     count, nlayer = len(config["members"]), len(config["layers"])
@@ -445,6 +521,26 @@ class Engine:
         # first actual row never triggers compilation, including in local tests.
         zero.flags.writeable = False
         self.advance(zero, True, *self.args)
+        # optional conditional readout (connectome.readout), applied to rows that need a prediction
+        self.readout = None
+        if config.get("readout"):
+            with np.load(directory / config["readout"], allow_pickle=False) as archive:
+                self.readout = tuple(
+                    np.ascontiguousarray(archive[key], dtype=np.float64)
+                    for key in ("xmean", "xstd", "signs", "fmean", "fstd", "coef")
+                )
+            self.readout_phi = np.zeros(len(self.readout[3]), np.float64)
+            self.readout_out = np.zeros(2, np.float32)
+            self.apply_readout = _readout_jit
+            try:
+                self.apply_readout(zero, self.output, *self.readout, self.readout_phi, self.readout_out)
+            except OSError:
+                if njit is None:
+                    raise
+                self.apply_readout = njit(cache=False, fastmath=True)(_readout)
+                self.apply_readout(zero, self.output, *self.readout, self.readout_phi, self.readout_out)
+            writable = np.zeros(112, dtype=np.float32)
+            self.apply_readout(writable, self.output, *self.readout, self.readout_phi, self.readout_out)
         buffers[-1].fill(0)
 
 
@@ -458,5 +554,11 @@ class PredictionModel:
         self.current_seq_ix = data_point.seq_ix
         self.engine.advance(data_point.state, reset, *self.engine.args)
         if data_point.need_prediction:
-            return self.engine.output.copy()
+            engine = self.engine
+            if engine.readout is not None:
+                engine.apply_readout(
+                    data_point.state, engine.output, *engine.readout, engine.readout_phi, engine.readout_out
+                )
+                return engine.readout_out.copy()
+            return engine.output.copy()
         return None
