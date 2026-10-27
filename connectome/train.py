@@ -33,27 +33,74 @@ RUNS = Path(__file__).resolve().parents[1] / "runs"
 VALID_B = np.sort(np.random.default_rng(123).permutation(1873)[1873 // 2:])
 
 
-def detach(state):
+def detach(state, clone=False):
+    def take(t):
+        return t.detach().clone() if clone else t.detach()
+
     fstate, hs = state
-    fstate = tuple(s.detach() for s in fstate)
+    fstate = tuple(take(s) for s in fstate)
     out = []
     for h in hs:
-        out.append(tuple(t.detach() for t in h) if isinstance(h, tuple) else h.detach())
+        out.append(tuple(take(t) for t in h) if isinstance(h, tuple) else take(h))
     return fstate, out
 
 
-def weighted_mse(pred, y, row_w=None, target=None, weight_y=None):
+def weighted_mse(pred, y, row_w=None, target=None, weight_y=None, normalizer=None):
     """Mean target-wise weighted MSE. Targets and weight sources can be independently overridden.
 
     By default, w = |clip(y)|, even when target supplies distillation predictions. weight_y permits
     testing the effect of reusing true-label magnitudes when fitting privileged teacher targets.
+    normalizer optionally supplies the shared target-wise full-batch weight sums for microbatching.
     """
     yc = y.clamp(-2, 2)
     w = yc.abs() if weight_y is None else weight_y.clamp(-2, 2).abs()
     if row_w is not None:
         w = w * row_w
     tgt = yc if target is None else target
-    return ((w * (pred - tgt) ** 2).sum((0, 1)) / w.sum((0, 1)).clamp_min(1e-6)).mean()
+    denom = w.sum((0, 1)) if normalizer is None else normalizer
+    return ((w * (pred - tgt) ** 2).sum((0, 1)) / denom.clamp_min(1e-6)).mean()
+
+
+def backward_mse_microbatches(model, x, y, micro_batch, state=None, row_w=None, target=None, weight_y=None, lo=0):
+    """Accumulate one full-batch chunk gradient; caller zeros/clips/steps once.
+
+    Each target uses the SAME full-batch weight sum in every microbatch. Averaging
+    independently normalized microbatch losses would optimize a different objective.
+    State is detached/compacted at the same chunk boundary as ordinary truncated BPTT.
+    No auxiliary/correlation losses, stochastic dropout, or mixed precision here.
+    """
+    if not isinstance(micro_batch, int) or micro_batch < 1 or lo < 0:
+        raise ValueError("micro_batch must be positive and loss offset nonnegative")
+    if x.shape[:2] != y.shape[:2] or x.shape[0] == 0 or x.shape[1] == 0:
+        raise ValueError("microbatch inputs and labels need matching nonempty batch/time axes")
+    count = math.ceil(len(x) / micro_batch)
+    if state is None:
+        state = [None] * count
+    if len(state) != count:
+        raise ValueError("microbatch state count does not match the batch")
+    has_loss = lo < x.shape[1]
+    normalizer = None
+    if has_loss:
+        w = y[:, lo:].clamp(-2, 2).abs() if weight_y is None else weight_y[:, lo:].clamp(-2, 2).abs()
+        if row_w is not None:
+            w = w * row_w[:, lo:]
+        normalizer = w.sum((0, 1)).detach()
+    total, next_state = y.new_zeros(()), []
+    for i, a in enumerate(range(0, len(x), micro_batch)):
+        b = min(a + micro_batch, len(x))
+        with torch.set_grad_enabled(has_loss):
+            pred, st = model(x[a:b], state[i])
+            if has_loss:
+                pred = pred if pred.dtype == torch.float64 else pred.float()
+                loss = weighted_mse(pred[:, lo:], y[a:b, lo:],
+                                    None if row_w is None else row_w[a:b, lo:],
+                                    None if target is None else target[a:b, lo:],
+                                    None if weight_y is None else weight_y[a:b, lo:], normalizer)
+                loss.backward()
+                total = total + loss.detach()
+        # A final-row view otherwise retains an entire scan activation per microbatch.
+        next_state.append(detach(st, clone=True))
+    return (total if has_loss else None), next_state
 
 
 def weighted_corr_loss(pred, y, row_w=None):
@@ -177,6 +224,8 @@ def main():
                     help="teacher uses the configured teacher/label mixture")
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--batch", type=int, default=128)
+    ap.add_argument("--micro-batch", type=int, default=0,
+                    help="FP32 mingru MSE only: accumulate sequence microbatches with one full-batch normalizer")
     ap.add_argument("--chunk", type=int, default=1000)
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--wd", type=float, default=1e-4)
@@ -215,6 +264,11 @@ def main():
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    if args.micro_batch < 0 or args.micro_batch > args.batch:
+        ap.error("--micro-batch must be between 0 and --batch")
+    if args.micro_batch and (args.rnn != "mingru" or args.loss != "mse" or args.amp != "none"
+                             or args.aux or args.hist_bins or args.hist_readout or args.dropout):
+        ap.error("--micro-batch supports FP32 mingru MSE without auxiliary heads or dropout")
     try:
         validate_min_gru_tau(args.rnn, args.min_gru_tau_max)
         validate_distillation(args.distill_weight, args.distill, args.distill_alpha, args.distill_alpha_valid)
@@ -374,44 +428,53 @@ def main():
             state = None
             for s in range(0, T, args.chunk):
                 xc, yc = x[:, s:s + args.chunk], y[:, s:s + args.chunk]
-                with torch.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
-                    pred, state = model(xc, state)
-                pred = pred.float()
                 lo = max(0, WARMUP - s)
-                if lo >= xc.shape[1]:
-                    state = detach(state)
-                    continue
-                p, yy = pred[:, lo:], yc[:, lo:]
-                rwc = rw[:, s + lo:s + args.chunk, None] if use_p else None
-                tgt = tgt_all[:, s + lo:s + args.chunk] if use_t else None
-                wy = weight_y[:, s + lo:s + args.chunk] if weight_y is not None else None
-                if args.loss == "histogram":
-                    htgt = tgt if args.hist_target == "teacher" else None
-                    loss = weighted_histogram_loss(model.hist_out[:, lo:], yy, rwc, htgt, args.hist_sigma)
-                elif args.loss == "mse":
-                    loss = weighted_mse(p, yy, rwc, tgt, wy)
-                elif args.loss == "corr":
-                    loss = weighted_corr_loss(p, yy)
-                else:
-                    # mse as configured (row weights, teacher targets) plus a weighted Pearson term on the labels
-                    loss = (weighted_mse(p, yy, rwc, tgt, wy)
-                            + args.corr_weight * weighted_corr_loss(p, yy, rwc))
-                if args.hist_bins and args.loss != "histogram":
-                    htgt = tgt if args.hist_target == "teacher" else None
-                    loss = loss + args.hist_weight * weighted_histogram_loss(
-                        model.hist_out[:, lo:], yy, rwc, htgt, args.hist_sigma)
-                if aux_offsets:
-                    t_idx = torch.arange(s + lo, s + xc.shape[1], device=device)
-                    aux = model.aux_out[:, lo:].float()
-                    aux_losses = []
-                    for k, h in enumerate(aux_offsets):
-                        j = t_idx + h
-                        ok = ((j >= 0) & (j < T)).float().view(1, -1, 1)
-                        ys = y[:, j.clamp(0, T - 1)]
-                        aux_losses.append(weighted_mse(aux[..., 2 * k:2 * k + 2], ys, ok.expand(len(ys), -1, 1)))
-                    loss = loss + args.aux_weight * torch.stack(aux_losses).mean()
                 opt.zero_grad(set_to_none=True)
-                loss.backward()
+                if args.micro_batch:
+                    loss, state = backward_mse_microbatches(
+                        model, xc, yc, args.micro_batch, state,
+                        rw[:, s:s + args.chunk, None] if use_p else None,
+                        tgt_all[:, s:s + args.chunk] if use_t else None,
+                        weight_y[:, s:s + args.chunk] if weight_y is not None else None, lo)
+                    if loss is None:
+                        continue
+                else:
+                    with torch.autocast("cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
+                        pred, state = model(xc, state)
+                    pred = pred.float()
+                    if lo >= xc.shape[1]:
+                        state = detach(state)
+                        continue
+                    p, yy = pred[:, lo:], yc[:, lo:]
+                    rwc = rw[:, s + lo:s + args.chunk, None] if use_p else None
+                    tgt = tgt_all[:, s + lo:s + args.chunk] if use_t else None
+                    wy = weight_y[:, s + lo:s + args.chunk] if weight_y is not None else None
+                    if args.loss == "histogram":
+                        htgt = tgt if args.hist_target == "teacher" else None
+                        loss = weighted_histogram_loss(model.hist_out[:, lo:], yy, rwc, htgt, args.hist_sigma)
+                    elif args.loss == "mse":
+                        loss = weighted_mse(p, yy, rwc, tgt, wy)
+                    elif args.loss == "corr":
+                        loss = weighted_corr_loss(p, yy)
+                    else:
+                        # mse as configured (row weights, teacher targets) plus a weighted Pearson term on the labels
+                        loss = (weighted_mse(p, yy, rwc, tgt, wy)
+                                + args.corr_weight * weighted_corr_loss(p, yy, rwc))
+                    if args.hist_bins and args.loss != "histogram":
+                        htgt = tgt if args.hist_target == "teacher" else None
+                        loss = loss + args.hist_weight * weighted_histogram_loss(
+                            model.hist_out[:, lo:], yy, rwc, htgt, args.hist_sigma)
+                    if aux_offsets:
+                        t_idx = torch.arange(s + lo, s + xc.shape[1], device=device)
+                        aux = model.aux_out[:, lo:].float()
+                        aux_losses = []
+                        for k, h in enumerate(aux_offsets):
+                            j = t_idx + h
+                            ok = ((j >= 0) & (j < T)).float().view(1, -1, 1)
+                            ys = y[:, j.clamp(0, T - 1)]
+                            aux_losses.append(weighted_mse(aux[..., 2 * k:2 * k + 2], ys, ok.expand(len(ys), -1, 1)))
+                        loss = loss + args.aux_weight * torch.stack(aux_losses).mean()
+                    loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.clip)
                 opt.step()
                 sched.step()
@@ -421,7 +484,8 @@ def main():
                         d = min(args.weight_ema, (1 + step) / (10 + step))
                         for pe, pm in zip(ema_model.parameters(), model.parameters()):
                             pe.lerp_(pm, 1 - d)
-                state = detach(state)
+                if not args.micro_batch:
+                    state = detach(state)
                 run_loss += loss.item()
                 n_loss += 1
             if bi % 10 == 0:
