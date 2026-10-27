@@ -676,8 +676,17 @@ written with scripts/teacher_preds.py. Reference six-epoch GRU128 protocol, trai
   final train loss 0.0018 shows a GRU128 fits a causal teacher almost exactly, so teacher quality, not
   student capacity, is now the limit. Epoch path 0.67839 -> 0.68236 (reference 0.674 -> 0.68089).
 - `gru128_mix_la16_ens6_e6` (0.5 LA16 + 0.5 ENS6): 0.68899 / B 0.68189.
-B is clean of selection: ensemble members and weights were chosen on A only. Pipeline test (valid-A
-fine-tune + readout on this student) and two GRU256 teacher members are queued.
+B is clean of selection: ensemble members and weights were chosen on A only.
+Full local pipeline on gru128_ens6_e6 (last.pt): valid-A fine-tune (4 epochs, lr 3e-4, alpha 0.5) B 0.68376 /
+0.68380 with the LA16 teacher (seeds 0/1) and 0.68376 / 0.68384 with ENS6; plus the base's A-fit readout
+**0.68484 (LA16) / 0.68487 (ENS6)**, the new best validated B (previous 0.68417). The gain shrinks along the
+pipeline: +0.00147 base, +0.0011 fine-tuned, +0.0007 with head. Head file runs/heads/ens6_A.npz.
+Fine-tune schedule at alpha 0.5 (LA16 student, 3 seeds): 2 epochs 0.68234, 4 epochs 0.68264, 8 epochs 0.68264,
+lr 1e-3 for 4 epochs worse (0.68146 / 0.68174). Keep 4 epochs at lr 3e-4.
+Production: `gru128_ens6_ftall` (all-valid fine-tune, ENS6 alpha 0.5) and all-valid base readout
+runs/heads/ens6_all.npz (in-sample all-valid 0.70074 -> 0.70271; not evidence). Packed with the train-only
+base as slots 4-5 of the 2026-10-28 plan. Two GRU256 teacher members (LA16, LA16ENS targets) are training
+for a stronger second-generation causal ensemble teacher.
 Public leaderboard 2026-10-27 ~18:30 UTC: 1st 0.67434, 10th 0.67106, 50th 0.66617; ours 0.66004 (217/5526).
 
 ## Prior art (checked 2026-10-27)
@@ -716,15 +725,21 @@ No lookahead teacher is included in any submission.
    head. A analog: B 0.68076 (previous best LSTM). Slot 2 - slot 1 measures stronger adaptation. ~38 min.
 3. `gru128_kd12_ftall_ro`: GRU fine-tuned on all valid plus its own head (gru128_kd12 residuals). ~27 min.
    Submit only if slot 1 >= 0.6610. This is the old-GRU control for slot 5.
-4. `gru128_la16e6`: train-only causal GRU distilled from the LA16 teacher for six epochs, NO readout or valid
-   fine-tune. All-valid 0.68797 / B 0.68089. This independently tests whether privileged-teacher distillation
-   transfers, without period calibration. Hypothesis 0.658-0.662 (uncertain); ~27-33 min budget.
-5. `gru128_la16e6_ftall_ro` if slot 1 >= 0.6610; otherwise `gru128_la16e6_ftall` WITHOUT the readout.
-   New student's four-epoch all-valid fine-tune, with optional all-valid base readout. A -> B evidence:
-   0.68262 without / 0.68417 with head, versus old T12 GRU 0.67941 / 0.68101. With-head hypothesis
-   0.663-0.668 is speculative, not a local-to-public conversion. Without-head hypothesis 0.661-0.666.
-   Main comparisons: slot 5 vs slot 4 for calibration, and vs slot 3 for the new pipeline if available.
-   ~27-33 min budget; local 24.72 us/row with head vs 23.40 without, not a scorer measurement.
+**Revision 2026-10-27 ~20:00 UTC (before any slot-4/5 submission): slots 4-5 now use the ENS6-distilled
+student**, a strict local improvement on the LA16 student at identical architecture and CPU cost. Same
+GRU128 x2 config as the LA16 candidates; float32 torch parity (tools/parity32.py, valid sequences 0-1, all
+20k rows) max error 1.28e-6 / 1.10e-6 / 1.07e-6; unpacked smoke PASS; 856-863 KB. The LA16 versions below
+remain packed, parity PASS backups (gru128_la16e6, gru128_la16e6_ftall, gru128_la16e6_ftall_ro).
+4. `gru128_ens6e6`: train-only GRU128 distilled from ENS6 (the A-selected six-student ensemble of LA16-family
+   students), six epochs, NO readout or valid fine-tune. All-valid 0.68938 / B 0.68236 (LA16 student
+   0.68797 / 0.68089). Tests whether the distillation family transfers without period calibration.
+   Hypothesis 0.659-0.664 (rough all-valid - 0.028 offset; uncertain); ~27-33 min budget.
+5. `gru128_ens6_ftall_ro` if slot 1 >= 0.6610; otherwise `gru128_ens6_ftall` WITHOUT the readout.
+   Four-epoch all-valid fine-tune (ENS6 teacher, alpha 0.5, lr 3e-4) of slot 4's model, with optional
+   all-valid base readout. A -> B evidence: 0.68376 without / 0.68487 with head (LA16 pipeline 0.68262 /
+   0.68417; old T12 GRU 0.67941 / 0.68101). With-head hypothesis 0.664-0.669, without-head 0.662-0.667;
+   speculative, not a local-to-public conversion. Main comparisons: slot 5 vs slot 4 for calibration, and
+   vs slot 3 for the new pipeline if available. ~27-33 min budget.
 Decision rule once slots 1-2 score:
 - slot 1 >= 0.6610: evidence for head transfer; submit slot 3, then 4-5 as capacity frees.
 - slot 1 < 0.6610: skip slot 3 and the new readout, but still test the independently supported train-only
