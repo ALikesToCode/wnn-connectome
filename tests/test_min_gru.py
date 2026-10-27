@@ -7,7 +7,7 @@ import torch
 
 from connectome import train
 from connectome.export import export_submission
-from connectome.min_gru import MinGRU, min_gru_scan
+from connectome.min_gru import MinGRU, _min_gru_log_scan, min_gru_scan
 from connectome.model import ModelConfig, SeqModel
 
 
@@ -111,6 +111,52 @@ def test_carried_block_states_and_gradients_match_across_chunks(initial, record_
     chunk_grads = torch.autograd.grad(chunked.square().mean() + state.sum(), inputs)
     for a, b in zip(grads, chunk_grads):
         torch.testing.assert_close(a, b, atol=2e-11, rtol=2e-11)
+
+
+@pytest.mark.parametrize("initial", ["zero", "mixed"])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_internal_chunk_carry_matches_sequential_outputs_and_gradients(initial, dtype, record_property):
+    torch.manual_seed(18)
+    gate = (-6 + 0.2 * torch.randn(2, 1003, 4, dtype=dtype)).requires_grad_()
+    value = torch.randn_like(gate, requires_grad=True)
+    h0 = torch.rand(2, 4, dtype=dtype)
+    if initial == "zero":
+        h0.zero_()
+    else:
+        h0[:, ::2] = 0
+    h0.requires_grad_()
+    inputs = gate, value, h0
+    ref_inputs = [t.detach().clone().requires_grad_() for t in inputs]
+    actual = min_gru_scan(*inputs)
+    expected = sequential(*ref_inputs)
+    tol = 3e-6 if dtype == torch.float32 else 2e-13
+    check_error("internal_chunk_output_error", actual, expected, tol, record_property)
+    # Last-row loss must backpropagate through the carry into the first chunk.
+    grads = torch.autograd.grad(actual[:, -1].sum(), inputs)
+    ref_grads = torch.autograd.grad(expected[:, -1].sum(), ref_inputs)
+    for name, a, b in zip(("gate", "candidate", "initial"), grads, ref_grads):
+        check_error(f"internal_chunk_{name}_gradient_error", a, b, 5 * tol, record_property, rtol=tol)
+    assert (grads[0][:, :1000].abs() > 0).any()
+    assert (grads[2] > 0).all()
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_affine_scan_matches_preserved_log_reference(dtype, record_property):
+    torch.manual_seed(19)
+    gate = torch.randn(2, 137, 4, dtype=dtype, requires_grad=True)
+    value = torch.randn_like(gate, requires_grad=True)
+    h0 = torch.tensor([[0., 0.2, 2., 0.], [0.3, 0., 0., 1.]], dtype=dtype, requires_grad=True)
+    inputs = gate, value, h0
+    refs = [t.detach().clone().requires_grad_() for t in inputs]
+    actual = min_gru_scan(*inputs)
+    expected = _min_gru_log_scan(*refs)
+    tol = 2e-6 if dtype == torch.float32 else 2e-13
+    check_error("log_reference_output_error", actual, expected, tol, record_property)
+    weights = torch.randn_like(actual)
+    grads = torch.autograd.grad((actual * weights).sum(), inputs)
+    ref_grads = torch.autograd.grad((expected * weights).sum(), refs)
+    for name, a, b in zip(("gate", "candidate", "initial"), grads, ref_grads):
+        check_error(f"log_reference_{name}_gradient_error", a, b, 5 * tol, record_property, rtol=tol)
 
 
 @pytest.mark.parametrize("tau_max", [0, 512])
@@ -304,10 +350,16 @@ def test_cuda_bf16_scan_and_carried_state_stay_float32(monkeypatch, record_prope
         seen.append((gate.dtype, value.dtype, h0.dtype))
         return original_scan(gate, value, h0)
     monkeypatch.setattr(impl, "min_gru_scan", capture)
-    original_logcumsumexp = torch.logcumsumexp
+    original_affine_scan = impl._affine_scan
     scan_dtypes = []
+    def capture_affine_scan(a, b):
+        scan_dtypes.append((a.dtype, b.dtype))
+        return original_affine_scan(a, b)
+    monkeypatch.setattr(impl, "_affine_scan", capture_affine_scan)
+    original_logcumsumexp = torch.logcumsumexp
+    reference_dtypes = []
     def capture_logcumsumexp(x, dim):
-        scan_dtypes.append(x.dtype)
+        reference_dtypes.append(x.dtype)
         return original_logcumsumexp(x, dim=dim)
     monkeypatch.setattr(torch, "logcumsumexp", capture_logcumsumexp)
     torch.manual_seed(16)
@@ -318,7 +370,7 @@ def test_cuda_bf16_scan_and_carried_state_stay_float32(monkeypatch, record_prope
         y, state = block(x, h0)
         y2, state2 = block(x[:, :31], state)
     assert seen == [(torch.float32,) * 3, (torch.float32,) * 3]
-    assert scan_dtypes and set(scan_dtypes) == {torch.float64}
+    assert scan_dtypes == [(torch.float32, torch.float32)] * 2
     assert state.dtype == state2.dtype == torch.float32
     (y.float().square().mean() + y2.float().square().mean() + state2.mean()).backward()
     assert all(torch.isfinite(t.grad).all() for t in (x, h0, *block.parameters()))
@@ -326,7 +378,10 @@ def test_cuda_bf16_scan_and_carried_state_stay_float32(monkeypatch, record_prope
         gate, value = block.proj(block.norm(x.detach())).chunk(2, -1)
     expected = sequential(gate.float(), value.float(), h0.detach()[0])
     check_error("bf16_state_error", state[0], expected[:, -1], 3e-6, record_property)
-    # Saturated gates also exercise CUDA logcumsumexp backward, not just CPU.
+    reference = _min_gru_log_scan(gate.float(), value.float(), h0.detach()[0])
+    check_error("bf16_log_reference_state_error", state[0], reference[:, -1], 3e-6, record_property)
+    assert reference_dtypes and set(reference_dtypes) == {torch.float64}
+    # Saturated gates also exercise CUDA affine-scan backward, not just CPU.
     gate = (torch.randn(2, 1000, 8, device="cuda") * 1000).requires_grad_()
     value = (torch.randn_like(gate) * 1000).requires_grad_()
     initial = torch.zeros(2, 8, device="cuda", requires_grad=True)

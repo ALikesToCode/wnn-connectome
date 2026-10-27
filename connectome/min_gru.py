@@ -1,4 +1,4 @@
-"""Positive diagonal minGRU with a causal log-space parallel training scan.
+"""Positive diagonal minGRU with a causal affine parallel training scan.
 
 Recurrence from Appendix B of https://arxiv.org/html/2410.01201v3:
     z = sigmoid(k), v = g(value), h = (1 - z) * h_prev + z * v.
@@ -31,8 +31,47 @@ def _log_positive(x):
     return torch.where(x >= 0, (positive + 0.5).log(), -F.softplus(-x))
 
 
+def _affine_scan(a, b):
+    """Inclusive prefixes on contiguous time-last affine maps h -> a*h + b.
+
+    A right map after a left map is (aR*aL, bR + aR*bL). Hillis-Steele
+    doubling keeps every prefix causal, without dividing by an underflowed
+    product or subtracting large log-prefixes. Autograd saves O(T log T) values.
+    """
+    offset = 1
+    while offset < a.shape[-1]:
+        next_b = torch.cat((b[..., :offset], b[..., offset:] + a[..., offset:] * b[..., :-offset]), -1)
+        a = torch.cat((a[..., :offset], a[..., offset:] * a[..., :-offset]), -1)
+        b = next_b
+        offset *= 2
+    return a, b
+
+
 def min_gru_scan(gate: torch.Tensor, value: torch.Tensor, h0: torch.Tensor) -> torch.Tensor:
     """(B,T,H) logits and materialized nonnegative (B,H) h0 -> (B,T,H) states.
+
+    Compose nonnegative affine maps directly in float32 (float64 for explicit
+    double inputs). Construct both sigmoid signs, as in the one-row path:
+    1-sigmoid(k) would lose small retention coefficients at saturated gates.
+    Add the exact materialized h0 contribution, including its zero-state
+    gradient. Carry states across 1000-row chunks without detaching them.
+    """
+    dtype = torch.float64 if gate.dtype == torch.float64 or h0.dtype == torch.float64 else torch.float32
+    with torch.autocast(gate.device.type, enabled=False):
+        gate, value, h = gate.to(dtype), value.to(dtype), h0.to(dtype)
+        parts = []
+        for s in range(0, gate.shape[1], 1000):
+            k = gate[:, s:s + 1000].transpose(1, 2).contiguous()
+            v = value[:, s:s + 1000].transpose(1, 2).contiguous()
+            a, b = _affine_scan((-k).sigmoid(), k.sigmoid() * _positive(v))
+            states = (b + a * h.unsqueeze(-1)).transpose(1, 2)
+            parts.append(states)
+            h = states[:, -1]
+        return torch.cat(parts, 1)
+
+
+def _min_gru_log_scan(gate: torch.Tensor, value: torch.Tensor, h0: torch.Tensor) -> torch.Tensor:
+    """Precision-safe log-space reference for the affine scan.
 
     For A_t = sum_{i<=t} log(a_i), the zero-start solution is
     exp(A_t + logcumsumexp(log(b_i) - A_i)). Add exp(A_t)*h0 separately:
