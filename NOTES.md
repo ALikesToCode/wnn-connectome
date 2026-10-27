@@ -20,6 +20,8 @@ score (0.617052) exactly.
 | 2026-10-26 | lstm128_kd12fin (student of T12, train + valid) | | 0.67841* | 0.65659 | 34m22s |
 | 2026-10-27 | lstm128_kd12 (student of T12, train only) | 0.68526 | 0.67771 | 0.65671 | 35m32s |
 | 2026-10-27 | lstm128_kd12_ftall (lstm128_kd12 fine-tuned on all valid) | 0.69677* | 0.69029* | **0.66004** | 35m32s |
+| 2026-10-27 | gru128_kd12fin_y_ft (train T12 + all valid labels, then valid fine-tune) | 0.71178* | 0.70603* | 0.65858 | 24m22s |
+| 2026-10-27 | gru128_kd12fin_y_s1_ft (seed replicate of the row above) | | | 0.65972 | 24m11s |
 
 Takeaways:
 - Row weighting by P(is_scored) moved the leaderboard 3.5x more than validation
@@ -184,6 +186,10 @@ the test period is close to the valid period. Rank 369 -> 209/5506. Following th
 replicate `gru128_kd12fin_y_s1_ft` (21NASGEA, 00:56 UTC) alongside slot 3 (2P20QHYP, 00:51 UTC); slot 5 =
 `lstm128_kd12fin_y_ft` (LSTM version of slot 3) once one of them finishes. Next: push period adaptation
 further (more valid weight, longer fine-tune, ensembles of fine-tuned students that fit 40 min).
+Slots 3-4 (01:40 UTC): gru128_kd12fin_y_ft 0.65858 and its seed replicate 0.65972. Leaderboard seed noise
+~0.001 for one recipe. The GRU stack (mean 0.6592) does not beat the LSTM fine-tune (0.66004) despite the
+better half-A analog (0.67983); the LSTM base transfers better. Slot 5 = `lstm128_kd12fin_y_ft` (0W2Z7IGN,
+01:40 UTC), the LSTM version of slot 3.
 Three scheduled tasks ("Connectome submissions", 00:05, 00:50 and 01:40 UTC daily) wake this thread to log
 scores and submit the next planned singles; each run follows the same steps, so a missed run is picked up.
 
