@@ -263,7 +263,7 @@ then valid-A adaptation/readout and CPU checks; the aspirational research target
 B is a reused model-selection holdout, not a fresh private test. Non-causal teacher scores do not pass
 this gate on behalf of students. No pending experiment changes the October 28 submission plan yet.
 
-Nine commands are running/queued through the same two resource-locked workers:
+Original nine-command round, using the same two resource-locked workers:
 1. `gru192_la16_e6`: hidden/input width 192, same LA16 distillation, six epochs. A capacity test on the
    denoised targets, not a rerun of the old larger model trained directly on noisy labels.
 2. `tcn_la16_s1e4`: independent seed-1 LA16 teacher, four epochs rather than the original two; then write
@@ -303,17 +303,36 @@ Commands 3/9 and 4/9 completed: `gru128_la16_histlabel_e6` reaches all-valid 0.6
 (+0.00105 B over the reference); `gru128_la16_book_e6` reaches 0.68857 / 0.68168 (+0.00079 B).
 Neither point-output model meets the promotion gate. Do not implement the book CPU branch or export a
 new production model on this evidence. Hist-label supervision has a modest positive result, not the
-material gain sought here.
+material gain sought here. Commands 5/9 and 6/9 also finish below the gate: histogram-teacher auxiliary
+supervision 0.68764 / 0.68081 (all-valid / B); teacher-magnitude-weighted distillation 0.68090 / 0.67333.
+The latter loses about 0.00756 B, so retain true-label magnitude weights rather than assuming teacher
+weights are better. The direct-histogram trials below already retain the original label/P3 weighting.
 
-Additional histogram-readout probe, specified before B evaluation: the trained histogram auxiliary head
-has not yet been evaluated as a predictor. Compute the expectation of its 64 bin midpoints, then choose
-a per-target convex blend with the point head using ONLY valid A from the fixed grid {0, .25, .5, .75, 1}.
-Evaluate the chosen blend on B once, alongside the predefined point-only and histogram-only diagnostics;
-report a paired sequence-bootstrap interval. No new training and no B-based blend selection. The probe
-streams per-sequence sufficient statistics, not all hidden states. Source: scripts/hist_readout_probe.py;
-19 related tests pass. This is an alternate inference hypothesis, not promotion of the below-gate point
-head; if it works, the CPU runtime must explicitly implement it. Current exports still use only the
-point head. Do not claim the histogram branch is already deployed.
+Histogram-readout probe preregistered before B evaluation: expectation of 64 bin midpoints, with a
+per-target convex blend selected using ONLY valid A from {0, .25, .5, .75, 1}. The probe streamed
+per-sequence moments, not hidden-state caches. A chose histogram strengths [0.5, 0.75]. Completed B:
+point 0.68194204, histogram alone 0.68168525, A-selected blend 0.68255154. Blend minus point +0.00060950,
+paired 95% [-0.00059567, +0.00171063]. Its +0.00166 difference from the unadapted plain student includes
+A-supervised blend selection, so it is not a like-for-like train-only improvement. The existing plain
+student plus A-fitted ridge already scores 0.68308, above this blend. Do not integrate a new runtime or submit it. Source: scripts/hist_readout_probe.py;
+report/moments: runs/heads/histlabel_readout_A.{json,npz}. The related 19 tests and full 118-test suite
+passed (two existing warnings). This auxiliary-head result is not a test of pure distributional training.
+
+Two additional direct-distributional trials, specified before starting either run, extend the monitored
+batch from 9 to 11 commands: `gru128_hl64_la16_e6` and `gru128_hl64_label_e6`. Both use GRU128, six epochs,
+64 bins, fixed sigma 0.1 (matching the auxiliary-head parameterization), P3 row weights and true-label magnitude weights. The former fits the LA16
+teacher targets (alpha 1); the latter fits real labels as the target-source control. Loss is ONLY
+weighted Gaussian-bin cross entropy, not teacher MSE plus an auxiliary CE. Train and evaluation
+predictions are the distribution's expected bin midpoint; no untrained point head is scored. The
+teacher-target run is compared with the fixed LA16 student; do not describe the label-target run as an
+otherwise matched teacher ablation against a four-epoch label baseline. Same B promotion gate applies.
+Implementation uses --loss histogram --hist-readout and explicitly blocks CPU export until a matching
+runtime is implemented. Gradient, checkpoint, prefix/chunk causality, invalid-mode and export-guard tests
+are in tests/test_histogram_model.py. A real-data smoke run of the pure teacher-target path passed;
+35 related tests passed. Combined suite: **126 passed**, with two existing warnings. A subsequent
+compatibility guard (9 probe tests passing) rejects direct histogram models in the auxiliary blending
+probe, so a distributional forecast cannot be mislabeled as its old point head. These runs are not yet
+submission candidates.
 
 Implementation: connectome/book.py, connectome/objectives.py, trainer flags, scripts/mix_teachers.py.
 Mixing streams clipped float16 teacher files, validates shape/finiteness and never overwrites targets.

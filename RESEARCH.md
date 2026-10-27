@@ -32,7 +32,7 @@ Next discriminating tests:
 3. Replicate the full fine-tune/readout pipeline; only the train-only stage currently has a matched seed.
 4. Submit only the ordinary recurrent student, never the TCN or future-row feature construction.
 
-## New representation/objective tests (running; no claimed gains yet)
+## Representation/objective tests (no promoted result yet)
 
 The next batch is deliberately broader than fine-tune tuning:
 - **Spatial book encoder:** two shared depth convolutions see bid/ask price/size coordinates and their
@@ -68,6 +68,18 @@ Additional primary-source motivation:
 The first capacity trial completed: GRU192 with LA16 targets reaches all-valid 0.68901 / B 0.68172,
 only +0.00083 B over the matched 128-wide reference. It is not promoted. This is a negative promotion
 decision for this tested capacity change, not a conclusion that architecture cannot improve.
+
+The book encoder reaches B 0.68168; label-histogram auxiliary supervision reaches 0.68194. Neither
+clears the gate. An A-only blend of the latter's point output and histogram expectation reaches 0.68255
+(A-selected histogram strengths 0.5 / 0.75), only +0.00061 over its point head, with a conditional paired
+95% interval crossing zero. It is also not promoted; no alternate histogram runtime was exported.
+
+Next, two preregistered direct histogram regressors remove the point-MSE objective entirely and train
+with weighted Gaussian-bin cross entropy. Their actual forecast in both training and evaluation is the
+expected bin midpoint. One fits LA16 targets, one real labels; both use 64 bins, sigma 0.1 (matching the
+auxiliary-head setting), six epochs, and unchanged true-label/P3 weighting. This is a direct-distributional
+objective test rather than another auxiliary-loss weight sweep. CPU export explicitly rejects the new
+readout mode until a matching runtime exists. Implementation and promotion remain conditional on results.
 
 All student trials use six epochs and the same train-only protocol. Promote a final B score >=0.68289
 before spending on calibration/export. Teacher-only future-context scores are not student gains. The
