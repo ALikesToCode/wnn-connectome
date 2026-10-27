@@ -24,6 +24,7 @@ import torch.nn.functional as F
 from connectome.book import BookEncoder
 from connectome.min_gru import MinGRU, validate_min_gru_tau
 from connectome.objectives import histogram_mean
+from connectome.order_flow import N_FLOW, ordinal_order_flow
 
 N_FEATURES = 112
 # column groups whose changes count as events: i0 prices, volumes, trades; i1 prices, volumes, trades; a0-a7
@@ -69,6 +70,8 @@ class ModelConfig:
             n += N_FEATURES
         if self.extra.get("fe_ext"):
             n += 3 * len(PRICE_COLS)
+        if self.extra.get("fe_ofi"):
+            n += N_FLOW
         return n
 
     def to_json(self) -> str:
@@ -102,6 +105,8 @@ class SeqModel(nn.Module):
         self.register_buffer("feat_std", torch.ones(nf))
         self.register_buffer("ema_alphas", torch.tensor(list(cfg.ema_alphas), dtype=torch.float32))
         width = nf
+        if cfg.extra.get("fe_ofi") and cfg.extra.get("drop_cols"):
+            raise ValueError("fe_ofi does not support drop_cols; derived features would bypass the column mask")
         if cfg.extra.get("book_encoder"):
             if not cfg.feat_diff or not cfg.d_in:
                 raise ValueError("book_encoder requires first differences and an input projection")
@@ -243,6 +248,8 @@ class SeqModel(nn.Module):
             lo = torch.minimum(xp.cummin(1).values, rest[1].unsqueeze(1))
             parts += [xp - hi, xp - lo, hi - lo]
             new_rest += [hi[:, -1].clone(), lo[:, -1].clone()]
+        if self.cfg.extra.get("fe_ofi"):
+            parts.append(ordinal_order_flow(x, x_prev))
         return torch.cat(parts, dim=-1), (x[:, -1].clone(), new_ema, *new_rest)
 
     # ---- forward over a chunk ---------------------------------------------------

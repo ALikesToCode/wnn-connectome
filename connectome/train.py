@@ -160,6 +160,7 @@ def main():
     ap.add_argument("--fe-evd", action="store_true",
                     help="change since the last i0 price event (non-i0-price columns) and that event's i0 jump, held")
     ap.add_argument("--fe-ext", action="store_true", help="price columns minus running max / min, and the running range")
+    ap.add_argument("--fe-ofi", action="store_true", help="22 ordinal queue-flow proxies from current/previous book rows")
     ap.add_argument("--seq-weight", default="",
                     help="resample train sequences each epoch by data/train/<NAME>_seqw.npy (scripts/period_weights.py)")
     ap.add_argument("--seq-weight-pow", type=float, default=1.0, help="temper the sequence weights: w ** pow")
@@ -233,6 +234,8 @@ def main():
         ap.error("histogram loss uses true-label magnitude weights, not --distill-weight")
     if args.book_encoder and (args.no_diff or not args.d_in):
         ap.error("--book-encoder requires first differences and an input projection")
+    if args.fe_ofi and args.drop_cols:
+        ap.error("--fe-ofi does not support --drop-cols; derived features would bypass the column mask")
     aux_offsets = [int(v) for v in args.aux.split(",")] if args.aux else []
     drop_cols = []
     for part in filter(None, args.drop_cols.split(",")):
@@ -258,7 +261,7 @@ def main():
         extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
                                  ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
                                  ("event_rnn", args.event_rnn), ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
-                                 ("fe_evd", args.fe_evd), ("fe_ext", args.fe_ext),
+                                 ("fe_evd", args.fe_evd), ("fe_ext", args.fe_ext), ("fe_ofi", args.fe_ofi),
                                  ("book_encoder", args.book_encoder), ("hist_bins", args.hist_bins),
                                  ("hist_readout", args.hist_readout), ("min_gru_tau_max", args.min_gru_tau_max))
                if v or (k == "min_gru_tau_max" and args.rnn == "mingru")},
