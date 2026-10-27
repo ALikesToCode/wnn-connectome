@@ -283,7 +283,7 @@ def main():
             per_split.setdefault(id(jobs[j][0]), (jobs[j][0], []))[1].append(jobs[j][1])
         use_p = args.row_weight > 0
         use_t = bool(args.distill)
-        iters = {k: iter(Prefetcher(s, b, with_p=use_p, with_t=use_t)) for k, (s, b) in per_split.items()}
+        iters = {k: iter(Prefetcher(s, b, with_p=use_p, with_t=use_t, reuse=True)) for k, (s, b) in per_split.items()}
         seq_order = [id(jobs[j][0]) for j in order]
         for bi, key in enumerate(seq_order):
             x, y, mtrue, *extra = next(iters[key])
@@ -364,6 +364,8 @@ def main():
             if bi % 10 == 0:
                 print(f"ep {epoch} batch {bi}/{len(seq_order)} loss {run_loss / max(1, n_loss):.5f} "
                       f"lr {sched.get_last_lr()[0]:.2e} {time.time() - t0:.0f}s", flush=True)
+        for it in iters.values():
+            next(it, None)  # finish each prefetcher so its last pinned batch goes back to the free list
         rec = dict(epoch=epoch, train_loss=run_loss / max(1, n_loss), secs=time.time() - t0)
         if (epoch + 1) % args.eval_every == 0 or epoch == args.epochs - 1:
             for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):

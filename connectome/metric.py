@@ -32,7 +32,7 @@ def predict_split(model, split: Split, idx: np.ndarray, device, batch: int = 128
     M = np.empty((len(idx), T), bool)
     batches = [np.sort(idx)[i:i + batch] for i in range(0, len(idx), batch)]
     pos = 0
-    for x, y, m in Prefetcher(split, batches):
+    for x, y, m in Prefetcher(split, batches, reuse=True):
         Y[pos:pos + len(x)] = y.numpy()
         M[pos:pos + len(x)] = m.numpy()
         x = x.to(device, non_blocking=True)
