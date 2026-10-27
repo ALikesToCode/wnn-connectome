@@ -174,6 +174,19 @@ def fit_feature_stats(model: SeqModel, split: Split, idx: np.ndarray, device):
     model.feat_std.copy_(var.clamp_min(0).sqrt().clamp_min(1e-4).float())
 
 
+def parse_distill_schedule(spec: str, epochs: int) -> list[str]:
+    """'LA8:2,LA16:2,LA32:2' -> the cached teacher name for each epoch; the epochs must cover the run."""
+    names = []
+    for part in spec.split(","):
+        name, _, n = (v.strip() for v in part.partition(":"))
+        if not name or "/" in name or not n.isdigit() or int(n) < 1:
+            raise ValueError(f"--distill-schedule entries are NAME:EPOCHS with EPOCHS >= 1, not {part!r}")
+        names += [name] * int(n)
+    if len(names) != epochs:
+        raise ValueError(f"--distill-schedule covers {len(names)} epochs but --epochs is {epochs}")
+    return names
+
+
 def git_sha():
     try:
         return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=RUNS.parent,
@@ -259,6 +272,9 @@ def main():
                     help="MSE weight source; moments needs a four-channel packet and alpha 1")
     ap.add_argument("--distill-alpha-valid", type=float, default=-1.0,
                     help="distill alpha for valid sequences in training (default: same as --distill-alpha)")
+    ap.add_argument("--distill-schedule", default="",
+                    help="cached teacher curriculum switched at epoch boundaries, e.g. LA8:2,LA16:2,LA32:2 "
+                         "(epochs sum to --epochs; replaces --distill)")
     ap.add_argument("--online-teacher", default="",
                     help="frozen scripts/tcn_teacher.py checkpoint run on every training batch after augmentation")
     ap.add_argument("--distill-online", action="store_true",
@@ -283,10 +299,17 @@ def main():
         ap.error("--micro-batch supports FP32 mingru MSE without auxiliary heads or dropout")
     try:
         validate_min_gru_tau(args.rnn, args.min_gru_tau_max)
-        validate_distillation(args.distill_weight, args.distill or args.distill_online, args.distill_alpha,
-                              args.distill_alpha_valid)
+        validate_distillation(args.distill_weight, args.distill or args.distill_online or args.distill_schedule,
+                              args.distill_alpha, args.distill_alpha_valid)
+        schedule = parse_distill_schedule(args.distill_schedule, args.epochs) if args.distill_schedule else None
     except ValueError as e:
         ap.error(str(e))
+    if schedule and (args.distill or args.distill_online):
+        ap.error("--distill-schedule replaces --distill and --distill-online")
+    for name in dict.fromkeys(schedule or []):
+        for split_name in ("train", "valid"):
+            if not (ROOT / split_name / f"{name}.npy").is_file():
+                ap.error(f"--distill-schedule teacher file missing: data/{split_name}/{name}.npy")
     if args.distill_online and (not args.online_teacher or args.distill):
         ap.error("--distill-online requires --online-teacher and replaces --distill")
     if args.online_teacher and not (args.distill_online or args.feat_kd_dim):
@@ -308,8 +331,8 @@ def main():
         ap.error("--feat-kd-dim does not support --micro-batch or histogram heads")
     if args.distill_weight == "moments" and args.loss != "mse":
         ap.error("--distill-weight moments requires --loss mse")
-    if args.hist_target == "teacher" and args.hist_bins and not (args.distill or args.distill_online):
-        ap.error("--hist-target teacher requires --distill or --distill-online")
+    if args.hist_target == "teacher" and args.hist_bins and not (args.distill or args.distill_online or schedule):
+        ap.error("--hist-target teacher requires a teacher")
     if args.hist_bins and (args.hist_bins < 2 or args.hist_sigma <= 0 or not math.isfinite(args.hist_sigma)):
         ap.error("histogram head needs at least two bins and a finite positive sigma")
     if args.hist_readout and args.hist_bins < 2:
@@ -358,11 +381,13 @@ def main():
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
 
-    t_name = args.distill or None
+    t_name = args.distill or (schedule[0] if schedule else None)
     train, valid = Split("train", args.p_name, t_name), Split("valid", args.p_name, t_name)
     if t_name:
-        for split in (train, valid):
-            validate_teacher_shape(split.Ta.shape, split.Y.shape, args.distill_weight)
+        for name in dict.fromkeys(schedule or [t_name]):
+            for split in (train, valid):
+                split.set_teacher(name)
+                validate_teacher_shape(split.Ta.shape, split.Y.shape, args.distill_weight)
     tr_idx, ho_idx = holdout_split(train.n, args.holdout, seed=0)
     if args.max_train:
         tr_idx = tr_idx[:args.max_train]
@@ -417,6 +442,9 @@ def main():
     best = -1.0
     for epoch in range(args.epochs):
         model.train()
+        if schedule:
+            for split in (train, valid):
+                split.set_teacher(schedule[epoch])
         jobs = []
         for split, idx in sources:
             perm = rng.permutation(idx)
@@ -434,7 +462,7 @@ def main():
         for j in order:
             per_split.setdefault(id(jobs[j][0]), (jobs[j][0], []))[1].append(jobs[j][1])
         use_p = args.row_weight > 0
-        use_t = bool(args.distill)
+        use_t = bool(t_name)
         has_t = use_t or args.distill_online
         iters = {k: iter(Prefetcher(s, b, with_p=use_p, with_t=use_t, reuse=True)) for k, (s, b) in per_split.items()}
         seq_order = [id(jobs[j][0]) for j in order]
@@ -562,6 +590,8 @@ def main():
         for it in iters.values():
             next(it, None)  # finish each prefetcher so its last pinned batch goes back to the free list
         rec = dict(epoch=epoch, train_loss=run_loss / max(1, n_loss), secs=time.time() - t0)
+        if schedule:
+            rec["teacher"] = schedule[epoch]
         if kd is not None:
             rec["feat_kd_loss"] = run_kd / max(1, n_loss)
         if (epoch + 1) % args.eval_every == 0 or epoch == args.epochs - 1:
