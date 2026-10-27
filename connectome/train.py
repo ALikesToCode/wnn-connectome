@@ -156,6 +156,7 @@ def main():
     ap.add_argument("--aug-group-drop", type=float, default=0.0,
                     help="probability of zeroing each raw feature group of a training sequence")
     ap.add_argument("--in-mlp", type=int, default=0, help="hidden width of a 2-layer input encoder (0 = one Linear)")
+    ap.add_argument("--book-encoder", action="store_true", help="depth-convolutional book encoder (teacher-only export)")
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--chunk", type=int, default=1000)
@@ -194,6 +195,8 @@ def main():
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    if args.book_encoder and (args.no_diff or not args.d_in):
+        ap.error("--book-encoder requires first differences and an input projection")
     aux_offsets = [int(v) for v in args.aux.split(",")] if args.aux else []
     drop_cols = []
     for part in filter(None, args.drop_cols.split(",")):
@@ -219,7 +222,8 @@ def main():
         extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
                                  ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
                                  ("event_rnn", args.event_rnn), ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
-                                 ("fe_evd", args.fe_evd), ("fe_ext", args.fe_ext)) if v},
+                                 ("fe_evd", args.fe_evd), ("fe_ext", args.fe_ext),
+                                 ("book_encoder", args.book_encoder)) if v},
     )
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())

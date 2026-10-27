@@ -20,6 +20,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from connectome.book import BookEncoder
+
 N_FEATURES = 112
 # column groups whose changes count as events: i0 prices, volumes, trades; i1 prices, volumes, trades; a0-a7
 EVENT_GROUPS = ((0, 22), (22, 44), (44, 52), (52, 74), (74, 96), (96, 104), (104, 112))
@@ -94,6 +96,12 @@ class SeqModel(nn.Module):
         self.register_buffer("feat_std", torch.ones(nf))
         self.register_buffer("ema_alphas", torch.tensor(list(cfg.ema_alphas), dtype=torch.float32))
         width = nf
+        if cfg.extra.get("book_encoder"):
+            if not cfg.feat_diff or not cfg.d_in:
+                raise ValueError("book_encoder requires first differences and an input projection")
+            if cfg.extra.get("drop_cols"):
+                raise ValueError("book_encoder does not support drop_cols")
+            self.book_encoder = BookEncoder(int(cfg.extra.get("in_mlp", 0)) or cfg.d_in)
         if cfg.d_in:
             mlp = int(cfg.extra.get("in_mlp", 0))
             self.inp = nn.Linear(nf, mlp or cfg.d_in)
@@ -233,7 +241,10 @@ class SeqModel(nn.Module):
         u = (f - self.feat_mean) / self.feat_std
         drop = float(self.cfg.extra.get("dropout", 0.0)) if self.training else 0.0
         if self.cfg.d_in:
-            u = act(self.cfg.in_act, self.inp(u))
+            projected = self.inp(u)
+            if hasattr(self, "book_encoder"):
+                projected = projected + self.book_encoder(u)
+            u = act(self.cfg.in_act, projected)
             if hasattr(self, "inp2"):
                 u = act(self.cfg.in_act, self.inp2(u))
         new_hs = []
