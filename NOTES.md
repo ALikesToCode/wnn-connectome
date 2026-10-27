@@ -285,6 +285,13 @@ Nine commands are running/queued through the same two resource-locked workers:
 9. `gru128_la16ens_e6`: equal average of original LA16 and the independent longer-trained LA16S1 teacher.
    Waits for successful target generation; a failed producer must not silently become a missing-file run.
 
+First completed command (1/9): `tcn_la16_s1e4` finishes all four epochs and target writing successfully,
+all-valid 0.75199 / B 0.74618, versus original two-epoch LA16 teacher 0.74842 / 0.74267. LA16S1 files
+are present with float16 shapes train (10607, 20000, 2), valid (1873, 20000, 2); endpoint sequence samples
+are finite. Metadata confirms seed 1, lookahead 16, non-centered convolutions. This is a noncausal teacher
+result, not a causal-student gain or submission candidate. The queued ensemble build validates all target
+blocks before use; do not prebuild/overwrite those targets and cause its exclusive-write step to fail.
+
 Implementation: connectome/book.py, connectome/objectives.py, trainer flags, scripts/mix_teachers.py.
 Mixing streams clipped float16 teacher files, validates shape/finiteness and never overwrites targets.
 A real-data smoke run combining book encoding, histograms, uniform distillation weights and density
