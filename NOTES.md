@@ -141,6 +141,27 @@ Takeaways:
   under-trained vs the causal P3 (0.947); not a test of the idea. Parked: mask quality moved B by -0.0003 to
   +0.0018 before.
 
+## Prior art (checked 2026-10-27)
+
+- Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
+  Not applicable: no calendar seasonality (no position effect measured), 20k-row tick sequences, anonymized
+  quantile-normalized inputs, and per-row causal inference at ~50 us/row.
+- Wunder Predictorium (2026, same t0/t1 targets and weighted Pearson, 32-feature book, 1000-row sequences):
+  public write-ups use causal GRUs on raw features plus lags/rolling means, |y|-weighted MSE (beat Huber and a
+  batch-correlation loss), seed/size ensembles with per-target blends. Finalists report strong distribution
+  shift between splits and a large shake-up in the private re-scoring; a public top-3 entry fell to 12th and
+  credits not training the final model on train + valid. SWA "helped a bit" for a 74th place.
+- Wunder RNN Challenge (2025, next-state R^2): GRU ensembles matched the top; a 7th-place entry used an
+  attention + LSTM + TCN hybrid (GALAM). insuperabilehart won it (now 9th here, 0.67106).
+- Jane Street Real-Time Market Data Forecasting (2024-25) winner: GRU-based axial transformer, global
+  normalization, multitask auxiliary targets, loss = metric, fixed-epoch seed averaging, online learning
+  (not available here: no labels at test time).
+- LOBCAST benchmark (Prata et al. 2024): 15 deep LOB models all drop sharply on new periods; robustness to
+  shift matters more than architecture.
+- Implications for us: period shift is the main lever (train vs valid sequences separate with AUC 0.979 on
+  per-sequence summaries, scripts/period_weights.py); final models must train on train + valid; seed soups
+  of fine-tunes from one base cost nothing at inference (tools/soup.py).
+
 ## Submission plan, 2026-10-27 UTC
 
 Singles only, at most two scoring at once. All exports pass tools/parity.py (max diff 4.9e-4).
