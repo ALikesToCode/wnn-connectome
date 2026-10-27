@@ -147,6 +147,7 @@ def main():
     ap.add_argument("--fe-vol", action="store_true", help="per-group log EMA of squared changes (realized volatility)")
     ap.add_argument("--fe-evd", action="store_true",
                     help="change since the last i0 price event (non-i0-price columns) and that event's i0 jump, held")
+    ap.add_argument("--fe-ext", action="store_true", help="price columns minus running max / min, and the running range")
     ap.add_argument("--aug-noise", type=float, default=0.0, help="Gaussian noise std added to raw inputs (training)")
     ap.add_argument("--aug-group-drop", type=float, default=0.0,
                     help="probability of zeroing each raw feature group of a training sequence")
@@ -213,7 +214,7 @@ def main():
         extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
                                  ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
                                  ("event_rnn", args.event_rnn), ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
-                                 ("fe_evd", args.fe_evd)) if v},
+                                 ("fe_evd", args.fe_evd), ("fe_ext", args.fe_ext)) if v},
     )
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())

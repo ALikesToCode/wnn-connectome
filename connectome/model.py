@@ -28,6 +28,7 @@ EVENT_RATES = (0.01, 0.001)
 XS_GROUPS = ((0, 11), (11, 22), (22, 33), (33, 44), (44, 48), (48, 52),
              (52, 63), (63, 74), (74, 85), (85, 96), (96, 100), (100, 104), (104, 112))
 VOL_RATES = (0.05, 0.005)
+PRICE_COLS = tuple(range(0, 22)) + tuple(range(52, 74))      # i0 and i1 price-like columns
 
 
 @dataclass
@@ -58,6 +59,8 @@ class ModelConfig:
             n += len(XS_GROUPS) * len(VOL_RATES)
         if self.extra.get("fe_evd"):
             n += N_FEATURES
+        if self.extra.get("fe_ext"):
+            n += 3 * len(PRICE_COLS)
         return n
 
     def to_json(self) -> str:
@@ -146,6 +149,8 @@ class SeqModel(nn.Module):
             st += [x0.new_zeros(len(x0), len(VOL_RATES), len(XS_GROUPS))]
         if self.cfg.extra.get("fe_evd"):
             st += [x0.clone(), x0.new_zeros(len(x0), 22)]
+        if self.cfg.extra.get("fe_ext"):
+            st += [x0[:, list(PRICE_COLS)].clone(), x0[:, list(PRICE_COLS)].clone()]
         return tuple(st)
 
     def features(self, x: torch.Tensor, fstate):
@@ -205,6 +210,14 @@ class SeqModel(nn.Module):
             jp = torch.where(seen, jumps.gather(1, li.expand(-1, -1, 22)), jump0.unsqueeze(1))
             parts += [jp, (x - ax)[..., 22:]]
             new_rest += [ax[:, -1].clone(), jp[:, -1].clone()]
+            rest = rest[2:]
+        if self.cfg.extra.get("fe_ext"):
+            # running extremes of the price ladders since the sequence start
+            xp = x[..., list(PRICE_COLS)]
+            hi = torch.maximum(xp.cummax(1).values, rest[0].unsqueeze(1))
+            lo = torch.minimum(xp.cummin(1).values, rest[1].unsqueeze(1))
+            parts += [xp - hi, xp - lo, hi - lo]
+            new_rest += [hi[:, -1].clone(), lo[:, -1].clone()]
         return torch.cat(parts, dim=-1), (x[:, -1].clone(), new_ema, *new_rest)
 
     # ---- forward over a chunk ---------------------------------------------------

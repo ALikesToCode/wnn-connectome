@@ -72,7 +72,7 @@ def test_event_rnn_model_chunked_equals_full():
 
 
 def test_engineered_features_chunked_equal_full():
-    cfg = ModelConfig(extra={"fe_xs": True, "fe_vol": True, "fe_evd": True, "events": True})
+    cfg = ModelConfig(extra={"fe_xs": True, "fe_vol": True, "fe_evd": True, "fe_ext": True, "events": True})
     m = SeqModel(cfg)
     x = _seq(seed=1)
     full, _ = m.features(x, m.init_feat_state(x[:, 0]))
@@ -103,3 +103,15 @@ def test_held_noise_keeps_unchanged_rows():
     same = x[:, 1:] == x[:, :-1]
     assert torch.equal(z[:, 1:][same], z[:, :-1][same])
     assert (z != x).float().mean() > 0.99
+
+
+def test_running_extremes():
+    m = SeqModel(ModelConfig(feat_diff=False, extra={"fe_ext": True}))
+    x = torch.zeros(1, 4, 112)
+    x[0, :, 0] = torch.tensor([0.0, 1.0, -2.0, 0.5])
+    f, _ = m.features(x, m.init_feat_state(x[:, 0]))
+    k = 44
+    from_hi, from_lo, rng = f[0, :, 112], f[0, :, 112 + k], f[0, :, 112 + 2 * k]
+    assert from_hi.tolist() == [0, 0, -3, -0.5]
+    assert from_lo.tolist() == [0, 1, 0, 2.5]
+    assert rng.tolist() == [0, 1, 3, 3]
