@@ -1,4 +1,4 @@
-"""Training-only distributional supervision for the two-output recurrent student."""
+"""Distributional training objectives and histogram prediction helpers."""
 import math
 
 import torch

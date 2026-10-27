@@ -5,7 +5,7 @@ Per step t, with x_t the 112 raw features:
     f_t = [x_t, x_t - x_{t-1}, x_t - ema_a1(x)_t, ...]     (causal feature transform)
     u_t = act_in(W_in ((f_t - mean) / std) + b_in)          (input projection; skipped if d_in == 0)
     h^1_t = RNN_1(u_t, h^1_{t-1}),  h^l_t = RNN_l(h^{l-1}_t, h^l_{t-1}) (+ h^{l-1}_t if residual)
-    y_t = head(h^L_t)                                       (linear, or Linear-act-Linear)
+    y_t = head(h^L_t)                                       (linear, MLP, or histogram expectation)
 
 The first row of a sequence has x_{t-1} = x_t (diff 0) and ema = x_t. ema_a(x)_t =
 ema_{t-1} + a (x_t - ema_{t-1}). RNN cells follow torch.nn.GRU / torch.nn.LSTM exactly.
@@ -21,6 +21,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from connectome.book import BookEncoder
+from connectome.objectives import histogram_mean
 
 N_FEATURES = 112
 # column groups whose changes count as events: i0 prices, volumes, trades; i1 prices, volumes, trades; a0-a7
@@ -139,6 +140,8 @@ class SeqModel(nn.Module):
             self.aux_head = nn.Linear(width, 2 * n_aux)
         self.aux_out = None
         hist_bins = int(cfg.extra.get("hist_bins", 0))
+        if cfg.extra.get("hist_readout") and hist_bins < 2:
+            raise ValueError("hist_readout requires at least two histogram bins")
         if hist_bins:
             if hist_bins < 2:
                 raise ValueError("hist_bins must be at least 2")
@@ -273,8 +276,12 @@ class SeqModel(nn.Module):
         else:
             y = self.head(u)
         self.aux_out = self.aux_head(u) if (self.training and hasattr(self, "aux_head")) else None
-        self.hist_out = (self.hist_head(u).reshape(*u.shape[:-1], 2, -1)
-                         if self.training and hasattr(self, "hist_head") else None)
+        hist_readout = bool(self.cfg.extra.get("hist_readout"))
+        logits = (self.hist_head(u).reshape(*u.shape[:-1], 2, -1)
+                  if hasattr(self, "hist_head") and (self.training or hist_readout) else None)
+        self.hist_out = logits if self.training else None
+        if hist_readout:
+            y = histogram_mean(logits)
         return y * self.cfg.out_scale, (fstate, new_hs)
 
 

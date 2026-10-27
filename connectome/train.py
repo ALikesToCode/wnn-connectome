@@ -159,7 +159,8 @@ def main():
                     help="probability of zeroing each raw feature group of a training sequence")
     ap.add_argument("--in-mlp", type=int, default=0, help="hidden width of a 2-layer input encoder (0 = one Linear)")
     ap.add_argument("--book-encoder", action="store_true", help="depth-convolutional book encoder (teacher-only export)")
-    ap.add_argument("--hist-bins", type=int, default=0, help="bins per target in a training-only HL-Gauss head")
+    ap.add_argument("--hist-bins", type=int, default=0, help="bins per target in an HL-Gauss head")
+    ap.add_argument("--hist-readout", action="store_true", help="predict histogram expectation instead of the point head")
     ap.add_argument("--hist-sigma", type=float, default=0.1)
     ap.add_argument("--hist-weight", type=float, default=0.3)
     ap.add_argument("--hist-target", choices=("label", "teacher"), default="label",
@@ -171,7 +172,7 @@ def main():
     ap.add_argument("--wd", type=float, default=1e-4)
     ap.add_argument("--warmup-frac", type=float, default=0.03)
     ap.add_argument("--clip", type=float, default=1.0)
-    ap.add_argument("--loss", default="mse", help="mse | corr | both (mse plus --corr-weight x Pearson loss)")
+    ap.add_argument("--loss", default="mse", help="mse | corr | both | histogram (requires --hist-readout)")
     ap.add_argument("--corr-weight", type=float, default=1.0)
     ap.add_argument("--weight-ema", type=float, default=0.0, help="Polyak decay per optimizer step")
     ap.add_argument("--holdout", type=int, default=400)
@@ -210,6 +211,12 @@ def main():
         ap.error("--hist-target teacher requires --distill")
     if args.hist_bins and (args.hist_bins < 2 or args.hist_sigma <= 0 or not math.isfinite(args.hist_sigma)):
         ap.error("histogram head needs at least two bins and a finite positive sigma")
+    if args.hist_readout and args.hist_bins < 2:
+        ap.error("--hist-readout requires at least two histogram bins")
+    if args.loss == "histogram" and not args.hist_readout:
+        ap.error("--loss histogram requires --hist-readout")
+    if args.loss == "histogram" and args.distill_weight != "label":
+        ap.error("histogram loss uses true-label magnitude weights, not --distill-weight")
     if args.book_encoder and (args.no_diff or not args.d_in):
         ap.error("--book-encoder requires first differences and an input projection")
     aux_offsets = [int(v) for v in args.aux.split(",")] if args.aux else []
@@ -238,7 +245,8 @@ def main():
                                  ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
                                  ("event_rnn", args.event_rnn), ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
                                  ("fe_evd", args.fe_evd), ("fe_ext", args.fe_ext),
-                                 ("book_encoder", args.book_encoder), ("hist_bins", args.hist_bins)) if v},
+                                 ("book_encoder", args.book_encoder), ("hist_bins", args.hist_bins),
+                                 ("hist_readout", args.hist_readout)) if v},
     )
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
@@ -360,7 +368,10 @@ def main():
                 rwc = rw[:, s + lo:s + args.chunk, None] if use_p else None
                 tgt = tgt_all[:, s + lo:s + args.chunk] if use_t else None
                 wy = weight_y[:, s + lo:s + args.chunk] if weight_y is not None else None
-                if args.loss == "mse":
+                if args.loss == "histogram":
+                    htgt = tgt if args.hist_target == "teacher" else None
+                    loss = weighted_histogram_loss(model.hist_out[:, lo:], yy, rwc, htgt, args.hist_sigma)
+                elif args.loss == "mse":
                     loss = weighted_mse(p, yy, rwc, tgt, wy)
                 elif args.loss == "corr":
                     loss = weighted_corr_loss(p, yy)
@@ -368,7 +379,7 @@ def main():
                     # mse as configured (row weights, teacher targets) plus a weighted Pearson term on the labels
                     loss = (weighted_mse(p, yy, rwc, tgt, wy)
                             + args.corr_weight * weighted_corr_loss(p, yy, rwc))
-                if args.hist_bins:
+                if args.hist_bins and args.loss != "histogram":
                     htgt = tgt if args.hist_target == "teacher" else None
                     loss = loss + args.hist_weight * weighted_histogram_loss(
                         model.hist_out[:, lo:], yy, rwc, htgt, args.hist_sigma)
