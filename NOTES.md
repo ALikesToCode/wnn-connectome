@@ -339,8 +339,9 @@ compatibility guard (9 probe tests passing) rejects direct histogram models in t
 probe, so a distributional forecast cannot be mislabeled as its old point head. The teacher-target
 `gru128_hl64_la16_e6` has now finished at all-valid 0.68583921 / B 0.67862194, -0.00227 B versus the
 matched ordinary-MSE reference. Do not implement its histogram CPU runtime or promote it. The real-label
-control is still running; its partial-epoch scores are not final results. Ten of eleven commands have
-finished, with no new promoted causal model.
+control `gru128_hl64_label_e6` also finishes, at all-valid 0.68378 / B 0.67493. All eleven commands have
+finished cleanly, with no new promoted causal model. No direct-histogram runtime is justified by either
+result; the best validated calibrated pipeline remains B 0.68417.
 
 Implementation: connectome/book.py, connectome/objectives.py, trainer flags, scripts/mix_teachers.py.
 Mixing streams clipped float16 teacher files, validates shape/finiteness and never overwrites targets.
@@ -363,6 +364,42 @@ Source/test commit 1e94595; artifacts in runs/tree_readout/grula16e6_A/, especia
 B_sequence_moments.npz. The child reported a CPU-only suite of 100 passed / 3 CUDA-dependent skipped.
 No backbone, CPU runtime, or submission plan changed. Completed task ID:
 `node:delegated-task:command%3Amcp%3Ad581a189-35f0-42bd-8952-313ab09265e9%3Adelegate-task%3Aconnectome-tree-readout-r1`.
+
+Teacher fit-versus-heldout diagnostic, before considering expensive cross-fitted teachers:
+all 10,607 training sequences, with the same 10,207 fit / 400 holdout split (seed 0) excluded by all
+three teachers. Rows after warmup use abs(clip(Y)) * (P3 + 0.05). This is a **train proxy-weighted**
+correlation, not the official valid scored-mask metric; do not compare its level directly with valid WP.
+Fit / heldout WP and fit-minus-heldout gap (500 independent sequence-bootstrap resamples):
+- LA16: 0.713020 / 0.711834, gap +0.001186, 95% [-0.012951, +0.016975].
+- LA16S1: 0.719873 / 0.716144, gap +0.003729, 95% [-0.010215, +0.019431].
+- LA64: 0.841342 / 0.837859, gap +0.003483, 95% [-0.007696, +0.015561].
+Held-minus-fit weighted MSE is -0.014781 / -0.007675 / +0.000358 respectively, also with every interval
+including zero. Predictions are clipped for WP but raw for MSE against clipped Y. A NumPy calculation
+of sequence 0 independently matches all seven cached moments for each teacher. Artifacts:
+runs/probes/teacher_fit_gap.{json,npz}. No strong evidence here for large teacher memorization, but
+400 heldout sequences leave wide intervals: this does not prove no overfitting or rule out useful OOF
+gains. Do not automatically spend on two OOF teachers based on an unconfirmed explanation.
+
+Next mechanism, **implementation only; no new full runs queued yet**: moment-aware privileged
+distillation. Keep real-label magnitude weighting as the reference; it is not inherently double counting.
+An ordinary-density teacher learns Gaussian-bin CE with P3 row weights only, then emits four channels:
+weighted conditional mean T0/T1 and expected absolute label A0/A1. For bin centers c and probabilities q,
+A=sum(q*abs(c)) and T=sum(q*abs(c)*c)/A. A symmetric uncertain forecast can have T=0 while A is large;
+therefore abs(T) is not an estimate of A in general, consistent with the failed teacher-magnitude control.
+
+Under ideal nested context U=(student history X, teacher future information Z), W=abs(clip(Y)),
+A=E[W|U], and any fixed teacher T(U), replacing W with A in the student's T-target MSE preserves the
+expected gradient and removes conditional weight noise. If T=E[W*clip(Y)|U]/A, the ideal student optimum
+is E[W*clip(Y)|X]/E[W|X], the metric-weighted conditional mean. The finite TCN context does not literally
+contain arbitrary recurrent history; estimated density, midpoint discretization, Gaussian smoothing,
+in-sample teacher fitting and finite minibatch normalization all limit this argument. No promised gain.
+
+Proposed fixed comparison after source review/tests: one lookahead-16 density teacher, 64 bins, sigma 0.1,
+two epochs; two ordinary GRU128 six-epoch students, alpha 1, same teacher mean targets and P3 weighting.
+Control uses actual abs(Y), treatment the paired expected-magnitude channels. No histogram student head
+or new inference branch. Same B >=0.68289 gate before adaptation/export; B remains a reused research
+holdout. Do not start full training or target generation merely because implementation files exist.
+Source implementation task: connectome-moment-distillation-r1; no OOF teacher is being trained.
 
 Live manifest: runs/ambitious_round.json. Monitor state: runs/ambitious_watch.json. The local monitor
 reports completed jobs, threshold crossings, failures and stopped workers; re-arm after expiry with:

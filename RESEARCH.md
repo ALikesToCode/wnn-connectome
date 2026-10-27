@@ -27,8 +27,10 @@ controlled LA32 comparison. See NOTES.md for conditional bootstrap intervals and
 
 Next discriminating tests:
 1. Measure public transfer separately for a train-only student and the full calibrated pipeline.
-2. Average nearby-horizon teacher targets or use out-of-fold teacher predictions to test whether
-   in-sample teacher fitting is responsible for part of the effect.
+2. Teacher averages have now been tested without clearing the gate: neighboring-horizon blend B
+   0.68097, independent longer-trained LA16 pair 0.68167. Fit-versus-heldout teacher diagnostics show
+   small, uncertain WP gaps (about 0.0012-0.0037, all intervals cross zero). Cross-fitting remains
+   untried, but a large memorization explanation is not supported strongly enough to prioritize it.
 3. Replicate the full fine-tune/readout pipeline; only the train-only stage currently has a matched seed.
 4. Submit only the ordinary recurrent student, never the TCN or future-row feature construction.
 
@@ -46,9 +48,11 @@ The next batch is deliberately broader than fine-tune tuning:
   full reproduction of replacing the deployed regressor with a histogram-mean predictor. The auxiliary
   branch is absent during inference and export parity is tested.
 - **Magnitude-weight separation:** the original distilled objective is E[|Y| P (f(Xpast) - T(Xcontext))^2].
-  Compare |Y| with |T| and 1 while leaving P and the regression target fixed. The teacher already learned
-  a label-weighted problem, so reusing |Y| changes what the student fits. This motivates an ablation; it
-  does not establish that removing metric weights is optimal for weighted Pearson.
+  Replacing |Y| with |T| or 1 while fixing P and the target loses about 0.00756 / 0.00178 B respectively.
+  Keep true-label weighting as the reference. A teacher solving a weighted problem does not imply that
+  the student's real-label weights are double counted: under ideal nested context they preserve the
+  metric-weighted conditional mean. The failed alternatives are not evidence against proper importance
+  weighting; expected absolute label magnitude is generally different from absolute teacher mean.
 - **Teacher averaging:** preregister a neighboring-horizon/causal blend and an independent-seed average,
   rather than searching blend coefficients on B. The new seed teacher is also trained longer, so its
   effect is not a pure seed ablation.
@@ -79,7 +83,32 @@ with weighted Gaussian-bin cross entropy. Their actual forecast in both training
 expected bin midpoint. One fits LA16 targets, one real labels; both use 64 bins, sigma 0.1 (matching the
 auxiliary-head setting), six epochs, and unchanged true-label/P3 weighting. This is a direct-distributional
 objective test rather than another auxiliary-loss weight sweep. CPU export explicitly rejects the new
-readout mode until a matching runtime exists. Implementation and promotion remain conditional on results.
+readout mode until a matching runtime exists. Both runs have finished: LA16-target direct regressor B
+0.67862 versus the ordinary-MSE student's 0.68089, and real-label control B 0.67493. Neither is promoted;
+do not implement a new histogram runtime on these results.
+
+## Expected-magnitude distillation: implementation-stage hypothesis
+
+Let Y be clipped to [-2, 2], W=abs(Y), X the student's causal history, and U=(X,Z) a hypothetical teacher
+context containing X plus privileged future information. Define A(U)=E[W|U]. For any fixed T(U), the
+A-weighted T-target gradient is the conditional expectation of the actual-W-weighted gradient, since
+f(X) and T(U) are known given U. Thus it has the same population expectation with less conditional
+weight noise. With ideal T(U)=E[WY|U]/A(U), the causal optimum is E[WY|X]/E[W|X]. The common causal P3
+row factor cancels conditionally on X. This is an algebraic motivation, not an empirical gain or a claim
+that the tested finite-window teacher satisfies the assumptions.
+
+A distribution teacher trained with **row-weighted, not abs(Y)-weighted**, Gaussian-bin CE can estimate
+ordinary conditional label probabilities q. Midpoint moments then give A=sum(q*abs(c)) and
+T=sum(q*abs(c)*c)/A. Contrast two causal students with exactly these same T targets: actual abs(Y)
+weights versus predicted A. This differs from both direct histogram student training and the failed
+abs(T) heuristic. In particular, symmetric uncertainty can yield T=0 but positive A.
+
+The planned fixed protocol is lookahead 16, 64 bins, sigma 0.1, two teacher epochs, then six student
+epochs, alpha 1, unchanged GRU128 and P3 settings. Finite teacher context (not all recurrent history),
+learned density error, Gaussian smoothing, binning, in-sample fitting and finite-batch weight normalization
+can break exact equivalence in practice. Implementation/tests are delegated; no full teacher/student
+run or full target generation has been started for this hypothesis. Keep the same promotion gate and
+ordinary two-output CPU student; the future-context density teacher is never submitted.
 
 All student trials use six epochs and the same train-only protocol. Promote a final B score >=0.68289
 before spending on calibration/export. Teacher-only future-context scores are not student gains. The
@@ -141,8 +170,9 @@ online adaptation.
   statistics already failed locally; any new normalization must preserve causal prefix equivalence.
 - [HL-Gauss](https://arxiv.org/abs/2403.03950) and
   [histogram-loss regression](https://arxiv.org/abs/2402.13425): alternative target/loss representations.
-  Untested here; finance-specific evidence is missing. A student with a richer training-only output
-  head could still be compressed to two runtime outputs.
+  Auxiliary and both direct histogram student objectives have now finished without a promoted result.
+  The ordinary-density teacher/moment-weight experiment above is a separate hypothesis.
+  Finance-specific evidence for its transfer is missing.
 - [DRW winning solution](https://www.kaggle.com/competitions/drw-crypto-market-prediction/writeups/drw-solution-1st)
   and [Ubiquant third-place write-up](https://www.kaggle.com/competitions/ubiquant-market-prediction/writeups/hyd-3rd-place-solution-5-seeds-ensemble-transforme)
   motivate metric-aware losses. Our corrected weighted MSE + Pearson fine-tune was neutral; this is not
