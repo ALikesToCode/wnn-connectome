@@ -559,6 +559,38 @@ why that restriction is necessary. The 7 new oracle tests and 7 tree-readout tes
 suite after these probes: **110 passed**, with the existing read-only-array and LightGBM sliced-array
 memory warnings. No new submission candidate from either CPU-side branch.
 
+### Column structure: anonymization mixes variables within each 11-column block (2026-10-27)
+
+Measured on raw train/valid rows (32-48 spread train sequences for statistics; 150 train + 40 valid
+sequences for the structural checks). Within each instrument, the documented groups are real, but the
+columns inside an 11-column block are NOT ordered book levels:
+- Each 11-column price block takes one joint discrete state per row. In every checked block, the number
+  of distinct 11-vectors equals the number of distinct values of each single column (e.g. 23 / 23 in
+  train sequence 123; 17 to ~780 elsewhere), and all 11 columns change on exactly the same rows.
+- Yet within-sequence orderings of those states agree (up to reversal) in only 6.6% of 7,210 column
+  pairs, so the columns are not monotone transforms of one scalar. Each column predicts the others with
+  R2 0.977-0.9995 but not 1. Singular values fall steeply (relative 1, 0.29, 0.17, 0.07, ...). Pooled values
+  are near-continuous (~9,000-9,900 distinct values per column over 190 sequences), not a global tick grid.
+  This is consistent with random mixtures of correlated level prices; the exact transform is unknown.
+- The two price blocks of an instrument change on the same rows 94-100% of the time, with joint states
+  only slightly above either block's own count: the whole 22-column price group is close to one discrete
+  book configuration that occasionally changes shape.
+- Volume blocks: when any column of an 11-column block changes, all 11 change on 96-100% of such rows.
+  Each column predicts the others with only R2 0.26-0.64, so they carry distinct information, but no
+  column is a single level's size. Diff correlations, mean levels and signs are permuted/flipped,
+  identically for both instruments (column means agree to ~0.01).
+
+Consequences. (1) `connectome/book.py` convolved over an arbitrary mixture axis, not book depth. (2) The
+22 ordinal "OFI" features compared mixture coordinates and paired price column j with volume column j
+by position; that pairing has no established meaning here. Their small B gains (+0.0008 / +0.0006)
+are empirical results for those transforms, not tests of spatial book geometry or Cont-style OFI. (3)
+Bid/ask mirror augmentation is not definable in raw coordinates without identifying a mapping between
+the two blocks' mixtures; no valid mapping was found, so it is not run. (4) A linear input layer already
+spans any linear unmixing, so exact recovery would matter only for per-level NONLINEAR features. A
+possible route is lattice/ICA unmixing of discrete price diffs. This is unproven and deprioritized
+until the diversity/anatomy probe below shows where remaining error lives. The old note "price columns
+take ~10 distinct values per sequence" is too narrow: counts vary from ~17 to ~1,600 per sequence.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.

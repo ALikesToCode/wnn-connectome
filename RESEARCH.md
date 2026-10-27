@@ -41,6 +41,10 @@ The next batch is deliberately broader than fine-tune tuning:
   differences separately for both instruments, then add a learned projection to the ordinary GRU input.
   This tests spatial interactions before temporal compression. Depth is not a time axis. Physical OFI
   reconstruction is not assumed. A successful model still needs a matching CPU runtime or distillation.
+  **Correction (later structure analysis, NOTES.md):** each 11-column block is a set of mixtures whose
+  columns all change together, not ordered levels. The tested convolution therefore ran over an arbitrary
+  mixture axis; its +0.0008 B is not evidence about book-depth geometry. The same applies to the
+  position-paired ordinal-flow features below.
 - **Distributional auxiliary supervision:** integrated Gaussian-bin targets on [-2, 2], with tails
   absorbed by endpoint bins. The auxiliary head predicts 64 bins for each target, alongside the ordinary
   teacher-MSE head; compare label distributions with distributions around teacher predictions. This is
@@ -146,6 +150,9 @@ aspirational target is 0.70 B, but the trial setup is not a promise of achieving
   Helper 4509afc and opt-in model integration now pass 30 flow tests including a clipping negative
   control, full-model prefix/chunk/rowwise checks, checkpoint loading, and an export guard. A real-data
   batch128 CLI smoke passes, with no quality inference from its tiny validation subset.
+  **Correction:** the later structure analysis shows that the assumed level/side column positions are
+  mixtures, so these are position-paired mixture comparisons rather than Cont-style per-level flow. The
+  six-epoch result (B 0.68146) stands as a measurement of that transform only.
 
 Fixed recipes: two four-layer minGRU variants (ordinary gates versus multiscale initialization) and one
 original GRU with 22 extra ordinal-flow features. All use original LA16 targets, true-label/P3 weights,
