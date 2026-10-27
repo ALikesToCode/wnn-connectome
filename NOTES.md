@@ -437,6 +437,39 @@ teacher WP and useful magnitude prediction did not translate to a qualifying cau
 Protocol/state: runs/moment_round.json; final report: runs/probes/moment_students_final.json.
 No live moment-training tasks remain. Best validated calibrated B stays 0.68417; no submission-plan change.
 
+Next discriminating tests, **implementation stage; no new full runs started**:
+1. `mingru128x4_la16_e6_v1`: four residual pre-normalized minGRU blocks, hidden/input 128, ordinary
+   zero gate bias. Removes hidden-to-gate matrix dependence and permits parallel time scans in training.
+2. `mingru128x4_tau512_la16_e6_v1`: same model, with initial channel retention times log-spaced from
+   2 to 512 rows. Bias log(expm1(1/tau)) gives initial 1-z=exp(-1/tau); tests memory initialization,
+   not a different teacher or a claim that longer memory must help.
+3. `gru128_la16_ofi_e6_v1`: original GRU128x2 plus 22 ordinal multi-level queue-flow features (11 per
+   instrument). Current/previous own-column price comparisons gate current/previous sigmoid(size)
+   proxies. This is not a reconstruction of physical volume, ticks, or exact OFI. It is distinct from
+   the existing held-price-event deltas and the tested spatial book encoder.
+
+All use original LA16 mean targets, alpha 1, actual-label magnitude weights, P3+0.05, seed 0, holdout400,
+six epochs, batch128, chunk1000, lr0.002 and wd1e-4. The two minGRU models share the same precision:
+choose BF16 only if synthetic full-step timing is at least 20% faster than FP32 and finite-gradient /
+float32-scan checks pass; otherwise FP32. Choose before any new B result, not from a B precision sweep.
+OFI GRU stays FP32. Same final-epoch B >=0.68289 gate; no new calibration/export before qualifying.
+At most two full GPU fits concurrently, resource check first, long jobs through blade-testlock.
+
+Primary minGRU source: https://arxiv.org/html/2410.01201v3, Appendix B. The streaming implementation must
+carry the actual positive hidden state, not reapply candidate activation g to it; zero-state handling,
+parallel/sequential gradients and chunk equivalence need tests. Four layers with input/output projections
+are intended to be near the old two-layer GRU parameter budget, not assumed equal until measured.
+No paper result establishes finance-specific gains. Delegated implementation: connectome-parallel-mingru-r1.
+
+Ordinal-flow helper commit 4509afc: connectome/order_flow.py and 21 passing equation/layout, prefix,
+chunk/reset, mirrored-book, gradient and clipping-negative-control tests. New-file basic lint passes
+using the project venv (ruff is not on the shell PATH). Helper is not yet integrated with model/trainer.
+References: https://arxiv.org/html/1011.6402v3 and https://arxiv.org/html/1907.06230v2. Those studies relate
+flow to contemporaneous price changes, not this competition's future anonymized targets. Strictly
+increasing within-column price transforms preserve comparisons, but clipping can hide changes and
+separate size transforms destroy physical units; sigmoid is only a fixed bounded proxy.
+Both new inference paths must remain export-blocked until explicitly implemented and parity-tested.
+
 Live manifest: runs/ambitious_round.json. Monitor state: runs/ambitious_watch.json. The local monitor
 reports completed jobs, threshold crossings, failures and stopped workers; re-arm after expiry with:
 `python -I /tmp/cprof/watch_ambitious_round.py /home/mysterious/storage/github/wnn-connectome`.

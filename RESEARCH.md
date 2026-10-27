@@ -125,6 +125,33 @@ All student trials use six epochs and the same train-only protocol. Promote a fi
 before spending on calibration/export. Teacher-only future-context scores are not student gains. The
 aspirational target is 0.70 B, but the trial setup is not a promise of achieving it.
 
+## Parallel recurrent memory and ordinal flow: next implementation-stage tests
+
+- [Were RNNs All We Needed?, v3](https://arxiv.org/html/2410.01201v3), Appendix B, gives a minimal
+  recurrence h=(1-z)*h_prev+z*g(Vx), where z depends on current input rather than previous hidden state.
+  Positive g permits log-space parallel scans in training and the same causal update during streaming.
+  We will test four residual pre-normalized width128 blocks rather than another GRU width change.
+  A matched variant initializes retention times across 2-512 rows. Input/output projections should keep
+  parameters near GRU128x2; actual counts and speed must be measured. The paper is not finance evidence.
+  Carried state is already materialized: applying log_g to h_prev rather than taking its true log would
+  alter streaming state. Correct zero handling, finite gradients, prefix/chunk and rowwise tests are
+  required. Scan arithmetic must remain float32 or better under BF16.
+- [Cont, Kukanov and Stoikov](https://arxiv.org/html/1011.6402v3), section 2.1, and the
+  [multi-level extension](https://arxiv.org/html/1907.06230v2), section 3.1, define signed queue changes
+  from four current/previous bid/ask price indicators and sizes. Our helper follows the event cases at
+  all 11 levels per instrument, but substitutes sigmoid(size coordinate) as a positive bounded proxy.
+  Within-column ordering may survive monotone price transforms; clipping can hide events. Separately
+  transformed sizes are not recovered shares/contracts, so this is an ordinal-flow feature, not exact
+  physical OFI. The papers' contemporaneous-impact regressions do not demonstrate predictive gains here.
+  Helper 4509afc passes 21 tests including a clipping negative control; model integration is still pending.
+
+Fixed recipes: two four-layer minGRU variants (ordinary gates versus multiscale initialization) and one
+original GRU with 22 extra ordinal-flow features. All use original LA16 targets, true-label/P3 weights,
+alpha1 and the same six-epoch train-only protocol. Before any new B evaluation, select BF16 for both
+minGRUs only if finite-gradient/float32-scan checks pass and synthetic full-step speed beats FP32 by
+at least 20%; otherwise use FP32. Feature GRU remains FP32. No new full run has started. Keep the same
+promotion gate and block unsupported CPU exports; implementation tests are not model-quality evidence.
+
 ## Period adaptation and conditional readouts
 
 The train-vs-valid classifier separates sequences with AUC about 0.979. This is evidence of covariate
