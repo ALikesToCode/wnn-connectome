@@ -1,8 +1,8 @@
 """Causal dilated-convolution (WaveNet-style) teacher, trained on whole sequences.
 
-A different inductive bias from the GRU/LSTM family: a fixed receptive field over the last few
-thousand rows instead of a recurrent state. Used as a distillation teacher (it never runs on the
-scorer), so it only needs to be causal.
+A different inductive bias from the GRU/LSTM family: a fixed receptive field instead of a recurrent
+state. Causal by default; --lookahead and --center allow privileged training-only future context.
+This teacher never runs on the scorer. Submitted recurrent students must remain strictly causal.
 
 uv run python scripts/tcn_teacher.py --name tcn128 --epochs 5 [--write-teacher C1]
 Writes runs/<name>/best.pt, runs/<name>/best.valid.npy (float16, (1873, 20000, 2)) and, with
@@ -101,7 +101,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--lookahead", type=int, default=0, help="non-causal probe: row t also sees the next N rows")
     ap.add_argument("--center", action="store_true",
-                    help="non-causal: each row also sees as many future rows as past ones (an upper-bound probe)")
+                    help="training-only non-causal probe: center each convolution's receptive field")
     ap.add_argument("--write-teacher", default="", help="also write data/{train,valid}/<NAME>.npy")
     args = ap.parse_args()
     mem_frac = float(os.environ.get("CONNECTOME_MEM_FRAC", "0"))

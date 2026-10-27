@@ -3,7 +3,8 @@
 Fit the top-K principal directions V of the head input u on train rows. On a new period, replace u's
 coordinates along V by the train mean/scale: u' = u + V (s * (V^T (u - mu_new)) + V^T mu_tr - V^T u).
 The head is linear, so the prediction moves by W V (...). Statistics of the new period come from its
-unlabeled rows (valid half A, or half B itself, since a scorer could keep running statistics).
+unlabeled rows (valid half A, or half B itself as a transductive diagnostic). Whole-B statistics are
+not causal per-sequence inference; running causal estimates would require a separate implementation.
 
 uv run python scripts/ssa_probe.py runs/lstm128_kd12/best.pt
 """

@@ -1,8 +1,8 @@
-"""Upper bound for online adaptation from delayed labels: within each sequence, correct a frozen model's
-prediction with the residuals of rows whose labels would be known by now (true labels, delay H rows).
+"""Oracle diagnostic for online adaptation: correct a frozen model's prediction with residuals of rows
+whose labels would be known by now (true labels, delay H rows). True labels are unavailable on the scorer.
 
-The targets are almost a function of the next ~1000 rows of inputs (a non-causal TCN reaches valid 0.988), so a
-scorer-side reconstructor could supply such labels at test time. This measures what they would be worth.
+A non-causal TCN reaches valid 0.988 with roughly 1000 future rows. This motivates testing delayed
+reconstruction, but does not establish that sufficiently accurate labels can be recovered at a useful delay.
 
 uv run python scripts/delayed_label_oracle.py runs/lstm128_kd12/best.valid.npy [--labels runs/x/best.valid.npy]
 --labels replaces the true labels used for the corrections (not for scoring), e.g. by reconstructed ones.
