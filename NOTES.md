@@ -172,6 +172,8 @@ Takeaways:
 - Baseline seed replicate gru128_rw1P3_s1: 0.67582 (vs 0.67511): seed noise ~0.0007 at the base stage.
   Further runs: all engineered features 0.67527, MLP head with 128 hidden units (hh) 0.67467, held noise 0.67439, group drop
   0.67513. Three fine-tune seeds from one base 0.67938 / 0.67993 / 0.67950; their average 0.67966.
+- Fine-tune length on A (lr 2e-4), B without / with the head: 8 epochs 0.67943 / 0.68076, 12 epochs
+  0.67904 / 0.68024, 16 epochs 0.67781 / 0.67898. The head adds +0.0012-0.0013 at every length.
 
 ## Prior art (checked 2026-10-27)
 
@@ -207,7 +209,9 @@ the readout head inside and pass tools/parity.py (max diff 8.4e-4 vs torch + hea
 Decision rule once slots 1-2 score:
 - slot 1 >= 0.6610: the head transfers; submit slot 3. Then keep the head on every future submission.
 - slot 1 < 0.6610: it does not transfer; skip slot 3 and submit nothing more today.
-- slot 2 >= slot 1 + 0.001: stronger valid adaptation transfers; next day try 12-16 epoch fine-tunes.
+- slot 2 >= slot 1 + 0.001: stronger valid adaptation pays on the leaderboard even though B peaks at 8
+  epochs (A fine-tunes, lr 2e-4, with head: 8 ep 0.68076, 12 ep 0.68024, 16 ep 0.67898). Next day probe
+  lstm128_kd12_ftall_e12 (trained, not exported) + head.
 Slots 4-5: only for a candidate added to this list with local evidence.
 
 ## Submission plan, 2026-10-27 UTC
