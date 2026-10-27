@@ -69,3 +69,37 @@ def test_event_rnn_model_chunked_equals_full():
             y, st = m(x[:, s:s + 64], st)
             parts.append(y)
     torch.testing.assert_close(torch.cat(parts, 1), full, rtol=1e-4, atol=1e-5)
+
+
+def test_engineered_features_chunked_equal_full():
+    cfg = ModelConfig(extra={"fe_xs": True, "fe_vol": True, "fe_evd": True, "events": True})
+    m = SeqModel(cfg)
+    x = _seq(seed=1)
+    full, _ = m.features(x, m.init_feat_state(x[:, 0]))
+    assert full.shape[-1] == cfg.n_feat
+    st, parts = m.init_feat_state(x[:, 0]), []
+    for s in range(0, x.shape[1], 97):
+        f, st = m.features(x[:, s:s + 97], st)
+        parts.append(f)
+    torch.testing.assert_close(torch.cat(parts, 1), full, rtol=1e-5, atol=1e-5)
+
+
+def test_event_anchored_deltas():
+    m = SeqModel(ModelConfig(feat_diff=False, extra={"fe_evd": True}))
+    x = torch.zeros(1, 4, 112)
+    x[0, 1:, 60] = 1.0                    # an i1 column moves at row 1
+    x[0, 2:, 0] = 0.5                     # i0 price event at row 2
+    x[0, 3, 60] = 3.0                     # i1 moves again after the event
+    f, _ = m.features(x, m.init_feat_state(x[:, 0]))
+    jump, delta = f[0, :, 112:134], f[0, :, 134:]
+    assert jump[:, 0].tolist() == [0, 0, 0.5, 0.5]
+    assert delta[:, 60 - 22].tolist() == [0, 1, 0, 2]
+
+
+def test_held_noise_keeps_unchanged_rows():
+    from connectome.train import held_noise
+    x = _seq(b=2, t=200)
+    z = held_noise(x, 0.1)
+    same = x[:, 1:] == x[:, :-1]
+    assert torch.equal(z[:, 1:][same], z[:, :-1][same])
+    assert (z != x).float().mean() > 0.99

@@ -24,6 +24,10 @@ N_FEATURES = 112
 # column groups whose changes count as events: i0 prices, volumes, trades; i1 prices, volumes, trades; a0-a7
 EVENT_GROUPS = ((0, 22), (22, 44), (44, 52), (52, 74), (74, 96), (96, 104), (104, 112))
 EVENT_RATES = (0.01, 0.001)
+# groups for cross-sectional statistics and realized volatility: the 8 book sides, 4 trade blocks, a0-a7
+XS_GROUPS = ((0, 11), (11, 22), (22, 33), (33, 44), (44, 48), (48, 52),
+             (52, 63), (63, 74), (74, 85), (85, 96), (96, 100), (100, 104), (104, 112))
+VOL_RATES = (0.05, 0.005)
 
 
 @dataclass
@@ -47,6 +51,12 @@ class ModelConfig:
         if self.extra.get("events"):
             n += len(EVENT_GROUPS) * (2 + len(EVENT_RATES))
         if self.extra.get("anchor"):
+            n += N_FEATURES
+        if self.extra.get("fe_xs"):
+            n += 4 * len(XS_GROUPS)
+        if self.extra.get("fe_vol"):
+            n += len(XS_GROUPS) * len(VOL_RATES)
+        if self.extra.get("fe_evd"):
             n += N_FEATURES
         return n
 
@@ -132,6 +142,10 @@ class SeqModel(nn.Module):
             st += [x0.new_zeros(len(x0), g), x0.new_zeros(len(x0), len(EVENT_RATES), g)]
         if self.cfg.extra.get("anchor"):
             st += [x0.new_zeros(len(x0), N_FEATURES, dtype=torch.float64), x0.new_zeros(len(x0), 1, dtype=torch.float64)]
+        if self.cfg.extra.get("fe_vol"):
+            st += [x0.new_zeros(len(x0), len(VOL_RATES), len(XS_GROUPS))]
+        if self.cfg.extra.get("fe_evd"):
+            st += [x0.clone(), x0.new_zeros(len(x0), 22)]
         return tuple(st)
 
     def features(self, x: torch.Tensor, fstate):
@@ -164,6 +178,33 @@ class SeqModel(nn.Module):
             n = n0.unsqueeze(1) + torch.arange(1, x.shape[1] + 1, device=x.device, dtype=torch.float64).view(1, -1, 1)
             parts.append(x - (cs / n).to(x.dtype))
             new_rest += [cs[:, -1].clone(), n[:, -1].clone()]
+            rest = rest[2:]
+        if self.cfg.extra.get("fe_xs"):
+            for a, b in XS_GROUPS:
+                g = x[..., a:b]
+                parts += [g.mean(-1, keepdim=True), g.std(-1, keepdim=True),
+                          g.amin(-1, keepdim=True), g.amax(-1, keepdim=True)]
+        if self.cfg.extra.get("fe_vol") or self.cfg.extra.get("fe_evd"):
+            prev = torch.cat([x_prev.unsqueeze(1), x[:, :-1]], dim=1)
+        if self.cfg.extra.get("fe_vol"):
+            d2 = torch.stack([((x[..., a:b] - prev[..., a:b]) ** 2).mean(-1) for a, b in XS_GROUPS], -1)
+            v = ema_scan(d2, rest[0], torch.tensor(VOL_RATES))              # (B, T, R, G)
+            parts.append(torch.log(v.flatten(2) + 1e-4))
+            new_rest.append(v[:, -1].clone())
+            rest = rest[1:]
+        if self.cfg.extra.get("fe_evd"):
+            # value at the last i0 price event (inclusive) and the i0 price jump made there, held until the next
+            ax0, jump0 = rest[0], rest[1]
+            ev = (x[..., :22] != prev[..., :22]).any(-1)
+            t = torch.arange(x.shape[1], device=x.device).view(1, -1)
+            last = torch.where(ev, t, torch.full_like(t, -1)).cummax(1).values
+            seen = (last >= 0).unsqueeze(-1)
+            li = last.clamp(min=0).unsqueeze(-1)
+            ax = torch.where(seen, x.gather(1, li.expand(-1, -1, N_FEATURES)), ax0.unsqueeze(1))
+            jumps = x[..., :22] - prev[..., :22]
+            jp = torch.where(seen, jumps.gather(1, li.expand(-1, -1, 22)), jump0.unsqueeze(1))
+            parts += [jp, (x - ax)[..., 22:]]
+            new_rest += [ax[:, -1].clone(), jp[:, -1].clone()]
         return torch.cat(parts, dim=-1), (x[:, -1].clone(), new_ema, *new_rest)
 
     # ---- forward over a chunk ---------------------------------------------------

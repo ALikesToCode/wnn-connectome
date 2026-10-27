@@ -61,6 +61,21 @@ def weighted_corr_loss(pred, y):
 
 
 @torch.no_grad()
+def held_noise(x, std):
+    """Add Gaussian noise that is redrawn only on rows where a column changes and held in between, so
+    unchanged rows stay unchanged (event structure and diff features keep their meaning)."""
+    out = torch.empty_like(x)
+    t = torch.arange(x.shape[1], device=x.device, dtype=torch.int32).view(1, -1, 1)
+    for b in range(0, len(x), 16):          # bounded memory: index tensors are as large as x
+        xb = x[b:b + 16]
+        chg = torch.ones_like(xb, dtype=torch.bool)
+        chg[:, 1:] = xb[:, 1:] != xb[:, :-1]
+        idx = torch.where(chg, t, torch.zeros_like(t)).cummax(1).values.long()
+        out[b:b + 16] = xb + std * torch.randn_like(xb).gather(1, idx)
+    return out
+
+
+@torch.no_grad()
 def densify(x, y, extras, rmax):
     """Event-density augmentation: per sequence, drop a random share r ~ U(0, rmax) of post-warm-up rows
     where no i0 price column changes, so the sequence looks like a period with denser i0 events. Targets
@@ -88,18 +103,16 @@ def densify(x, y, extras, rmax):
 @torch.no_grad()
 def fit_feature_stats(model: SeqModel, split: Split, idx: np.ndarray, device):
     x = torch.from_numpy(split.batch(idx)[0]).to(device)
-    feats = []
-    state = None
+    fstate = model.init_feat_state(x[:, 0])
+    n, s1, s2 = 0, 0.0, 0.0
     for s in range(0, T, 2000):
-        xc = x[:, s:s + 2000]
-        if state is None:
-            fstate = model.init_feat_state(xc[:, 0])
-        f, fstate = model.features(xc, fstate)
-        state = fstate
-        feats.append(f.reshape(-1, f.shape[-1]).double())
-    f = torch.cat(feats)
-    model.feat_mean.copy_(f.mean(0).float())
-    model.feat_std.copy_(f.std(0).clamp_min(1e-4).float())
+        f, fstate = model.features(x[:, s:s + 2000], fstate)
+        f = f.reshape(-1, f.shape[-1]).double()
+        n, s1, s2 = n + len(f), s1 + f.sum(0), s2 + (f * f).sum(0)
+    mean = s1 / n
+    var = (s2 - n * mean * mean) / (n - 1)
+    model.feat_mean.copy_(mean.float())
+    model.feat_std.copy_(var.clamp_min(0).sqrt().clamp_min(1e-4).float())
 
 
 def git_sha():
@@ -130,6 +143,13 @@ def main():
     ap.add_argument("--events", action="store_true", help="per-group change flags, log age since change, change rates")
     ap.add_argument("--anchor", action="store_true", help="add x minus its expanding within-sequence mean")
     ap.add_argument("--event-rnn", type=int, default=0, help="hidden size of a GRU branch stepped only on i0 price events")
+    ap.add_argument("--fe-xs", action="store_true", help="per-group mean, std, min, max across columns")
+    ap.add_argument("--fe-vol", action="store_true", help="per-group log EMA of squared changes (realized volatility)")
+    ap.add_argument("--fe-evd", action="store_true",
+                    help="change since the last i0 price event (non-i0-price columns) and that event's i0 jump, held")
+    ap.add_argument("--aug-noise", type=float, default=0.0, help="Gaussian noise std added to raw inputs (training)")
+    ap.add_argument("--aug-group-drop", type=float, default=0.0,
+                    help="probability of zeroing each raw feature group of a training sequence")
     ap.add_argument("--in-mlp", type=int, default=0, help="hidden width of a 2-layer input encoder (0 = one Linear)")
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--batch", type=int, default=128)
@@ -192,7 +212,8 @@ def main():
         layers=args.layers, residual=args.residual, head_hidden=args.head_hidden,
         extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
                                  ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
-                                 ("event_rnn", args.event_rnn)) if v},
+                                 ("event_rnn", args.event_rnn), ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
+                                 ("fe_evd", args.fe_evd)) if v},
     )
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
@@ -267,6 +288,14 @@ def main():
                 if args.distill_alpha_valid >= 0 and per_split[key][0] is valid:
                     al = args.distill_alpha_valid
                 tgt_all = al * tch + (1 - al) * y.clamp(-2, 2)
+            if args.aug_noise and per_split[key][0] is train:
+                x = held_noise(x, args.aug_noise)
+            if args.aug_group_drop and per_split[key][0] is train:
+                # whole raw groups (i0 trades, i1 book, i1 trades, a0-a7) vanish for a sequence; the i0 book
+                # stays, since it defines the event clock
+                for a, b in ((44, 52), (52, 96), (96, 104), (104, 112)):
+                    keep = (torch.rand(x.shape[0], 1, 1, device=device) >= args.aug_group_drop).to(x.dtype)
+                    x[..., a:b] = x[..., a:b] * keep
             if args.aug_scale or args.aug_shift:
                 # simulate regime shifts: each sequence gets its own affine distortion of every feature
                 B_, _, D_ = x.shape
