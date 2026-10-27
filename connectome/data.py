@@ -27,6 +27,9 @@ _TORCH_DTYPE = {np.dtype(np.float32).str: torch.float32, np.dtype(np.bool_).str:
 # power of two and caches it for good, so a 1.15 GB batch held 2 GB of locked RAM and a worker grew to 14 GB.
 _PINNED: dict[tuple, list[torch.Tensor]] = {}
 _PINNED_LOCK = threading.Lock()
+# every registered buffer stays alive: unmapping one that is still registered lets a later mmap reuse its
+# address, and registering that fails. Buffers of an abandoned Prefetcher are stranded here, not freed.
+_PINNED_ALL: list[torch.Tensor] = []
 
 
 def _pinned_empty(shape: tuple, dtype: np.dtype) -> torch.Tensor:
@@ -42,6 +45,8 @@ def _pinned_empty(shape: tuple, dtype: np.dtype) -> torch.Tensor:
     err = torch.cuda.cudart().cudaHostRegister(t.data_ptr(), max(1, n * dtype.itemsize), 0)
     if err != torch.cuda.cudart().cudaError.success:
         raise RuntimeError(f"cudaHostRegister failed: {err}")
+    with _PINNED_LOCK:
+        _PINNED_ALL.append(t)
     return t
 
 
@@ -132,8 +137,12 @@ class Prefetcher:
         self.t.start()
 
     def _run(self):
-        for idx in self.batches:
-            self.q.put(self.split.batch(idx, pin=True, with_p=self.with_p, with_t=self.with_t, reuse=self.reuse))
+        try:
+            for idx in self.batches:
+                self.q.put(self.split.batch(idx, pin=True, with_p=self.with_p, with_t=self.with_t, reuse=self.reuse))
+        except BaseException as e:  # hand read errors to the consumer instead of leaving it waiting
+            self.q.put(e)
+            return
         self.q.put(None)
 
     def __iter__(self):
@@ -141,6 +150,8 @@ class Prefetcher:
             item = self.q.get()
             if item is None:
                 return
+            if isinstance(item, BaseException):
+                raise item
             yield item
             if self.reuse:
                 # the consumer wants the next batch; wait out its async copies from this one, then recycle it

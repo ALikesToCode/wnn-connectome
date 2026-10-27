@@ -22,3 +22,22 @@ def test_reused_pinned_batches_match_plain_reads():
     # six full batches went through at most depth + 2 = 4 buffers of each array
     full = [v for k, v in data._PINNED.items() if k[0][0] == 3]
     assert full and all(1 <= len(v) <= 4 for v in full)
+
+
+def test_read_errors_reach_the_consumer():
+    valid = Split("valid", "P3")
+    with pytest.raises(OSError):  # reading past the end of X.npy
+        for _ in Prefetcher(valid, [np.array([0]), np.array([valid.n + 5])], reuse=True):
+            pass
+
+
+def test_abandoned_prefetchers_do_not_break_later_ones():
+    valid = Split("valid", "P3")
+    for _ in range(3):
+        it = iter(Prefetcher(valid, [np.arange(4), np.arange(4, 8), np.arange(8, 12)], reuse=True))
+        next(it)
+        del it
+    import gc
+    gc.collect()
+    got = [t[0].numpy().copy() for t in Prefetcher(valid, [np.arange(4), np.arange(4, 8)], reuse=True)]
+    np.testing.assert_array_equal(got[1], valid.batch(np.arange(4, 8))[0])
