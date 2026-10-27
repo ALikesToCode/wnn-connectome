@@ -17,6 +17,7 @@ import numpy as np
 import torch
 
 from connectome.data import ROOT, WARMUP, Prefetcher, Split, T, holdout_split
+from connectome.feature_kd import fit_feature_kd
 from connectome.metric import evaluate
 from connectome.min_gru import validate_min_gru_tau
 from connectome.model import ModelConfig, SeqModel
@@ -263,6 +264,11 @@ def main():
     ap.add_argument("--distill-online", action="store_true",
                     help="distill from the online teacher's outputs instead of a cached --distill file")
     ap.add_argument("--teacher-chunk", type=int, default=16, help="sequences per online teacher forward pass")
+    ap.add_argument("--feat-kd-dim", type=int, default=0,
+                    help="training-only head: fit K whitened PCA components of the online teacher's penultimate "
+                         "features from the student's top recurrent output at the same row")
+    ap.add_argument("--feat-kd-weight", type=float, default=None,
+                    help="weight of the feature distillation loss (required with --feat-kd-dim)")
     ap.add_argument("--valid-true-mask", action="store_true",
                     help="for valid sequences in training, weight rows by the true is_scored mask instead of P")
     ap.add_argument("--init", default="", help="start from this checkpoint's weights and feature stats (fine-tuning)")
@@ -283,14 +289,23 @@ def main():
         ap.error(str(e))
     if args.distill_online and (not args.online_teacher or args.distill):
         ap.error("--distill-online requires --online-teacher and replaces --distill")
-    if args.online_teacher and not args.distill_online:
-        ap.error("--online-teacher needs a consumer: --distill-online")
+    if args.online_teacher and not (args.distill_online or args.feat_kd_dim):
+        ap.error("--online-teacher needs a consumer: --distill-online or --feat-kd-dim")
     if args.online_teacher and not Path(args.online_teacher).is_file():
         ap.error(f"--online-teacher checkpoint not found: {args.online_teacher}")
     if args.teacher_chunk < 1:
         ap.error("--teacher-chunk must be positive")
     if args.distill_online and args.distill_weight == "moments":
         ap.error("--distill-weight moments needs a four-channel cached packet; the online TCN gives two outputs")
+    if args.feat_kd_weight is not None and not args.feat_kd_dim:
+        ap.error("--feat-kd-weight requires --feat-kd-dim")
+    if args.feat_kd_dim < 0 or (args.feat_kd_dim and (args.feat_kd_weight is None or args.feat_kd_weight < 0
+                                                      or not math.isfinite(args.feat_kd_weight))):
+        ap.error("--feat-kd-dim needs a positive K and a finite nonnegative --feat-kd-weight")
+    if args.feat_kd_dim and not args.online_teacher:
+        ap.error("--feat-kd-dim requires --online-teacher")
+    if args.feat_kd_dim and (args.micro_batch or args.hist_bins or args.hist_readout or args.loss == "histogram"):
+        ap.error("--feat-kd-dim does not support --micro-batch or histogram heads")
     if args.distill_weight == "moments" and args.loss != "mse":
         ap.error("--distill-weight moments requires --loss mse")
     if args.hist_target == "teacher" and args.hist_bins and not (args.distill or args.distill_online):
@@ -322,6 +337,8 @@ def main():
     torch.backends.cudnn.allow_tf32 = True
     device = torch.device("cuda")
     teacher = load_teacher(args.online_teacher, device) if args.online_teacher else None
+    if args.feat_kd_dim > (teacher.head1.out_channels if teacher is not None else 0):
+        ap.error("--feat-kd-dim cannot exceed the teacher's feature width")
     out = RUNS / args.name
     out.mkdir(parents=True, exist_ok=True)
 
@@ -362,6 +379,15 @@ def main():
         model.load_state_dict(torch.load(args.init, weights_only=False, map_location=device)["state_dict"])
     else:
         fit_feature_stats(model, train, tr_idx[:48], device)
+    kd, kd_meta = None, {}
+    if args.feat_kd_dim:
+        # the new head draws its initial weights from a fork, so the student's seeded stream is unchanged
+        with torch.random.fork_rng(devices=[]):
+            kd, explained = fit_feature_kd(teacher, train, tr_idx[:48], args.feat_kd_dim, cfg.hidden, device,
+                                           args.teacher_chunk)
+        kd_meta = dict(feat_kd_explained=explained)
+        print(f"feature KD: {args.feat_kd_dim} whitened components explain {explained:.3f} of teacher variance",
+              flush=True)
 
     for name, prm in model.named_parameters():
         if any(name.startswith(f) for f in filter(None, args.freeze.split(","))):
@@ -371,15 +397,18 @@ def main():
     batches_per_epoch = n_seq // args.batch
     chunks = math.ceil(T / args.chunk)
     total_steps = args.epochs * batches_per_epoch * chunks
-    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=args.wd, betas=(0.9, 0.99))
+    trained = [p for p in model.parameters() if p.requires_grad] + ([] if kd is None else list(kd.parameters()))
+    opt = torch.optim.AdamW(trained, lr=args.lr, weight_decay=args.wd, betas=(0.9, 0.99))
     warm = max(1, int(total_steps * args.warmup_frac))
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min(1.0, (s + 1) / warm) * 0.5 * (1 + math.cos(math.pi * min(1.0, s / total_steps))))
     ema_model = copy.deepcopy(model).eval() if args.weight_ema else None
+    if kd is not None:
+        kd.attach(model)   # after the EMA copy, which would otherwise copy the hook
     amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16}.get(args.amp)
 
     meta = dict(args=vars(args), config=json.loads(cfg.to_json()), params=n_params, git=git_sha(),
-                n_train=int(n_seq), holdout=ho_idx.tolist()[:10])
+                n_train=int(n_seq), holdout=ho_idx.tolist()[:10], **kd_meta)
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     log = open(out / "log.jsonl", "a")
     print(f"{args.name}: {n_params} params, {n_seq} train seqs, {total_steps} steps", flush=True)
@@ -399,6 +428,7 @@ def main():
         t0 = time.time()
         run_loss = 0.0
         n_loss = 0
+        run_kd = 0.0
         # one prefetcher per split, interleaved in a random order
         per_split = {}
         for j in order:
@@ -448,7 +478,11 @@ def main():
                 rw = rw_ if use_p else None
                 tgt_all = tgt_ if use_t else None
             if teacher is not None:
-                packet, _ = teacher_outputs(teacher, x, args.teacher_chunk)
+                packet, kd_tgt = teacher_outputs(teacher, x, args.teacher_chunk, None if kd is None else kd.project)
+                if kd is not None:
+                    # the main loss's row weights without the |y| factor; padded rows carry none
+                    kd_rw = rw if use_p else torch.ones_like(y[..., 0])
+                    kd_rw = kd_rw if kept is None else kd_rw * kept
                 if args.distill_online:
                     tgt_all, weight_y = distillation_targets(packet, y, al, args.distill_weight)
                     if kept is not None and weight_y is not None:
@@ -492,6 +526,10 @@ def main():
                         htgt = tgt if args.hist_target == "teacher" else None
                         loss = loss + args.hist_weight * weighted_histogram_loss(
                             model.hist_out[:, lo:], yy, rwc, htgt, args.hist_sigma)
+                    if kd is not None:
+                        kd_loss = kd.loss(kd_tgt[:, s + lo:s + args.chunk], kd_rw[:, s + lo:s + args.chunk, None], lo)
+                        loss = loss + args.feat_kd_weight * kd_loss
+                        run_kd += kd_loss.item()
                     if aux_offsets:
                         t_idx = torch.arange(s + lo, s + xc.shape[1], device=device)
                         aux = model.aux_out[:, lo:].float()
@@ -504,6 +542,8 @@ def main():
                         loss = loss + args.aux_weight * torch.stack(aux_losses).mean()
                     loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.clip)
+                if kd is not None:
+                    torch.nn.utils.clip_grad_norm_(kd.parameters(), args.clip)
                 opt.step()
                 sched.step()
                 step += 1
@@ -522,6 +562,8 @@ def main():
         for it in iters.values():
             next(it, None)  # finish each prefetcher so its last pinned batch goes back to the free list
         rec = dict(epoch=epoch, train_loss=run_loss / max(1, n_loss), secs=time.time() - t0)
+        if kd is not None:
+            rec["feat_kd_loss"] = run_kd / max(1, n_loss)
         if (epoch + 1) % args.eval_every == 0 or epoch == args.epochs - 1:
             for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):
                 vidx = np.arange(valid.n) if not args.eval_valid else np.arange(args.eval_valid)
@@ -532,12 +574,16 @@ def main():
                             f"{tag}hold_all": rh["wp_all"]})
             key = "valid_B" if args.train_on_valid == "A" else "valid_wp"
             score = max(rec.get(key) or -1, rec.get("ema_" + key) or -1)
+            # the training-only head and whitening basis sit beside, never inside, the SeqModel state
+            side = {} if kd is None else {"feat_kd": {"dim": args.feat_kd_dim, "weight": args.feat_kd_weight,
+                                                      "state_dict": kd.state_dict()}}
             for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):
-                torch.save({"config": cfg.to_json(), "state_dict": m.state_dict()}, out / f"{tag}last.pt")
+                torch.save({"config": cfg.to_json(), "state_dict": m.state_dict(), **side}, out / f"{tag}last.pt")
             if score > best:
                 best = score
                 use = ema_model if (rec.get("ema_" + key) or -1) > (rec.get(key) or -1) else model
-                torch.save({"config": cfg.to_json(), "state_dict": use.state_dict(), "rec": rec}, out / "best.pt")
+                torch.save({"config": cfg.to_json(), "state_dict": use.state_dict(), "rec": rec, **side},
+                           out / "best.pt")
         print(json.dumps(rec), flush=True)
         log.write(json.dumps(rec) + "\n")
         log.flush()
