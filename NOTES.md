@@ -308,7 +308,10 @@ supervision 0.68764 / 0.68081 (all-valid / B); teacher-magnitude-weighted distil
 The latter loses about 0.00756 B, so retain true-label magnitude weights rather than assuming teacher
 weights are better. Original command 7 also finishes negatively: uniform-magnitude distillation reaches
 0.68640 / 0.67911, about -0.00178 B versus the reference. Both magnitude-weight ablations fail to improve;
-the direct-histogram trials below already retain the original label/P3 weighting.
+the direct-histogram trials below already retain the original label/P3 weighting. Original command 8,
+`gru128_lamix_e6`, finishes at all-valid 0.68825 / B 0.68097: only +0.00008 B, so it is not promoted.
+Original command 9, `gru128_la16ens_e6`, finishes at 0.68875081 / 0.68167302 (+0.00079 B); averaging the
+independent LA16 teachers also fails the gate. Preserve the original six-epoch reference and ready archives.
 
 Histogram-readout probe preregistered before B evaluation: expectation of 64 bin midpoints, with a
 per-target convex blend selected using ONLY valid A from {0, .25, .5, .75, 1}. The probe streamed
@@ -333,8 +336,11 @@ runtime is implemented. Gradient, checkpoint, prefix/chunk causality, invalid-mo
 are in tests/test_histogram_model.py. A real-data smoke run of the pure teacher-target path passed;
 35 related tests passed. Combined suite: **126 passed**, with two existing warnings. A subsequent
 compatibility guard (9 probe tests passing) rejects direct histogram models in the auxiliary blending
-probe, so a distributional forecast cannot be mislabeled as its old point head. These runs are not yet
-submission candidates.
+probe, so a distributional forecast cannot be mislabeled as its old point head. The teacher-target
+`gru128_hl64_la16_e6` has now finished at all-valid 0.68583921 / B 0.67862194, -0.00227 B versus the
+matched ordinary-MSE reference. Do not implement its histogram CPU runtime or promote it. The real-label
+control is still running; its partial-epoch scores are not final results. Ten of eleven commands have
+finished, with no new promoted causal model.
 
 Implementation: connectome/book.py, connectome/objectives.py, trainer flags, scripts/mix_teachers.py.
 Mixing streams clipped float16 teacher files, validates shape/finiteness and never overwrites targets.
