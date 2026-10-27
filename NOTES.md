@@ -437,7 +437,7 @@ teacher WP and useful magnitude prediction did not translate to a qualifying cau
 Protocol/state: runs/moment_round.json; final report: runs/probes/moment_students_final.json.
 No live moment-training tasks remain. Best validated calibrated B stays 0.68417; no submission-plan change.
 
-Next discriminating tests, **implementation stage; no new full runs started**:
+Next discriminating tests, **OFI full trial launched; minGRU scan optimization pending**:
 1. `mingru128x4_la16_e6_v1`: four residual pre-normalized minGRU blocks, hidden/input 128, ordinary
    zero gate bias. Removes hidden-to-gate matrix dependence and permits parallel time scans in training.
 2. `mingru128x4_tau512_la16_e6_v1`: same model, with initial channel retention times log-spaced from
@@ -459,16 +459,36 @@ Primary minGRU source: https://arxiv.org/html/2410.01201v3, Appendix B. The stre
 carry the actual positive hidden state, not reapply candidate activation g to it; zero-state handling,
 parallel/sequential gradients and chunk equivalence need tests. Four layers with input/output projections
 are intended to be near the old two-layer GRU parameter budget, not assumed equal until measured.
-No paper result establishes finance-specific gains. Delegated implementation: connectome-parallel-mingru-r1.
+No paper result establishes finance-specific gains. Initial minGRU implementation commit 78a23d1 passes
+41 new tests (including CUDA BF16); a synthetic regression subset passes 179 tests, not the full real-data /
+engine suite. Actual parameters: minGRU4 228,226 versus GRU2 227,202. Ordinary-model rowwise output error
+8.94e-7, chunked error 2.98e-7; FP32 block gradient difference 3.34e-6. FP32 log-prefix cancellation had
+failed checks, so the committed scan uses FP64 arithmetic, contiguous time-last layout and 1000-row
+prefix restarts with real carried state, not weakened tolerances. Initial batch16/T1000 forward+backward
+(no optimizer) timings: GRU2 FP32 20.327 ms; minGRU4 FP32 160.020 ms / BF16 159.312 ms. Comparable parameter
+count did NOT yield fast training here; BF16 shows no useful benefit in this kernel.
+One bounded dependency-free direct affine-scan optimization is delegated as connectome-mingru-affine-scan-r1.
+It may replace the log scan only with passing numerical/gradient checks and convincing measured speed /
+memory; otherwise keep the original. No broad kernel search or full minGRU fit yet. Batch128 memory/time
+smoke and final precision choice remain required before starting either minGRU candidate.
 
-Ordinal-flow helper commit 4509afc: connectome/order_flow.py and 21 passing equation/layout, prefix,
-chunk/reset, mirrored-book, gradient and clipping-negative-control tests. New-file basic lint passes
-using the project venv (ruff is not on the shell PATH). Helper is not yet integrated with model/trainer.
-References: https://arxiv.org/html/1011.6402v3 and https://arxiv.org/html/1907.06230v2. Those studies relate
-flow to contemporaneous price changes, not this competition's future anonymized targets. Strictly
-increasing within-column price transforms preserve comparisons, but clipping can hide changes and
-separate size transforms destroy physical units; sigmoid is only a fixed bounded proxy.
-Both new inference paths must remain export-blocked until explicitly implemented and parity-tested.
+Ordinal-flow helper commit 4509afc and integration 86ba458 add --fe-ofi, preserve disabled/default model
+behavior, reject drop_cols bypass, and explicitly block unsupported export. All 30 flow tests pass;
+60 related tests pass. The complete legacy+flow suite passes **218 tests**, no skips, two existing
+warnings; test_min_gru.py was intentionally excluded while its independent scan work is active. A final
+combined check is still required after that work. New basic lint findings: zero in all four integration
+files. Full-batch real-data CLI smoke (batch128, 256 train / 8 valid sequences) passes with 230,018 model
+parameters and GPU peak allocated/reserved 3.708/5.008 GiB. Smoke scores are not quality evidence.
+
+After these checks and a fresh hardware check, `gru128_la16_ofi_e6_v1` was launched as tracked task
+`baq7nk3wt`, six full epochs, original fixed recipe above, two CPU threads, GPU fraction0.47, blade-testlock.
+MinGRU fits remain not started; at most two full fits may run together. State/protocol:
+runs/architecture_round.json. Native completion notification will report OFI success or failure; do not
+start a duplicate. References: https://arxiv.org/html/1011.6402v3 and https://arxiv.org/html/1907.06230v2.
+Those studies relate flow to contemporaneous price changes, not this competition's future anonymized
+targets. Strictly increasing within-column price transforms preserve comparisons, but clipping can hide
+changes and separate size transforms destroy physical units; sigmoid is only a fixed bounded proxy.
+Both new inference paths remain export-blocked until explicitly implemented and parity-tested.
 
 Live manifest: runs/ambitious_round.json. Monitor state: runs/ambitious_watch.json. The local monitor
 reports completed jobs, threshold crossings, failures and stopped workers; re-arm after expiry with:

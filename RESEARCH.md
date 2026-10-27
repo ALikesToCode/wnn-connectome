@@ -125,7 +125,7 @@ All student trials use six epochs and the same train-only protocol. Promote a fi
 before spending on calibration/export. Teacher-only future-context scores are not student gains. The
 aspirational target is 0.70 B, but the trial setup is not a promise of achieving it.
 
-## Parallel recurrent memory and ordinal flow: next implementation-stage tests
+## Parallel recurrent memory and ordinal flow: OFI training, scan performance work
 
 - [Were RNNs All We Needed?, v3](https://arxiv.org/html/2410.01201v3), Appendix B, gives a minimal
   recurrence h=(1-z)*h_prev+z*g(Vx), where z depends on current input rather than previous hidden state.
@@ -143,14 +143,24 @@ aspirational target is 0.70 B, but the trial setup is not a promise of achieving
   Within-column ordering may survive monotone price transforms; clipping can hide events. Separately
   transformed sizes are not recovered shares/contracts, so this is an ordinal-flow feature, not exact
   physical OFI. The papers' contemporaneous-impact regressions do not demonstrate predictive gains here.
-  Helper 4509afc passes 21 tests including a clipping negative control; model integration is still pending.
+  Helper 4509afc and opt-in model integration now pass 30 flow tests including a clipping negative
+  control, full-model prefix/chunk/rowwise checks, checkpoint loading, and an export guard. A real-data
+  batch128 CLI smoke passes, with no quality inference from its tiny validation subset.
 
 Fixed recipes: two four-layer minGRU variants (ordinary gates versus multiscale initialization) and one
 original GRU with 22 extra ordinal-flow features. All use original LA16 targets, true-label/P3 weights,
 alpha1 and the same six-epoch train-only protocol. Before any new B evaluation, select BF16 for both
 minGRUs only if finite-gradient/float32-scan checks pass and synthetic full-step speed beats FP32 by
-at least 20%; otherwise use FP32. Feature GRU remains FP32. No new full run has started. Keep the same
-promotion gate and block unsupported CPU exports; implementation tests are not model-quality evidence.
+at least 20%; otherwise use FP32. Feature GRU remains FP32. Initial minGRU source 78a23d1 passes 41 new
+numerical/causality tests but is about 8x slower than GRU2 in batch16/T1000 forward+backward timing:
+160.020 ms FP32 / 159.312 ms BF16 versus 20.327 ms GRU FP32. It needs FP64 log-prefix arithmetic to pass
+the numerical checks. A single bounded direct affine-scan speed/memory attempt is in progress, without
+changing the mathematical recurrence or weakening tests; full-batch checking still precedes minGRU fits.
+
+The OFI integration 86ba458 passes all 218 legacy+flow tests (two existing warnings), intentionally
+excluding the active minGRU test module, and a real-data full-batch smoke. The preregistered six-epoch
+OFI GRU has now launched; neither minGRU has. State: runs/architecture_round.json. Keep the same promotion
+gate and block unsupported CPU exports; implementation tests are not model-quality evidence.
 
 ## Period adaptation and conditional readouts
 
