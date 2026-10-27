@@ -629,6 +629,31 @@ scripts/level_probe.py (ridge fit on A, scored on B by exact level replacement; 
 Conclusion: the missing level is future information carried by the teachers' lookahead, not a static
 long-memory sequence context the student fails to compute. Sequence-summary inputs or a level head on
 input statistics are unlikely to move B; this rules out the cheap version of "long context" fixes.
+Teacher lookahead ladder (B): causal TCN128 on labels 0.674 (= label GRU 0.675, so the TCN architecture
+adds nothing causally), LA8 0.715, LA16 0.743, LA32 0.781, LA64 0.832, LA256 0.935, centered (+-512) 0.990.
+The target is close to a deterministic function of the next few hundred rows of inputs.
+Instrument-swap augmentation is NOT valid: gru128_la16a1_e6 on 64 valid sequences scores 0.711 / 0.700;
+with instrument blocks 0:52 and 52:104 swapped it predicts the swapped targets at -0.23 / -0.17 (and the
+original targets at 0.47 / 0.41). Both targets are tied to instrument 0 (i1 price diffs have ~0
+contemporaneous correlation with either target); the 8 extra columns do not split 4 + 4 by instrument.
+
+Other zero-cost ideas from the ChatGPT Deep Research report (runs/research/chatgpt_deep_research.md),
+tested on anatomy moments or 128 valid sequences, all negative:
+- Per-sequence reliability scaling: a sequence's within-sequence calibration slope (y on p) barely
+  persists between its halves (split-half corr 0.10); applying first-half slopes to the second half
+  lowers B at every shrinkage (0.69165 -> 0.68856 at 25%, 0.63957 at 100%).
+- Causal EMA smoothing of predictions: lowers B at every alpha/mix (-0.00015 to -0.031). Prediction
+  lag-1 autocorrelation 0.93 is already below the target's 0.97; the fast part is signal.
+
+Sequences are partly consecutive cuts of longer recordings (2026-10-27): a sequence's last row is often
+much closer to another sequence's first row than first rows are to each other, and matched pairs keep
+the price state (78% vs 68.5% for an ordinary in-sequence step) and 200-row feature means (median 2.8-3.5
+vs 8.8 for random pairs) across the boundary. Mutual-best links with a 2x margin cover 17% of sequences
+(30% at 1.5x); chains average 1.2-1.4 sequences (max 13). **No link crosses train/valid at any margin**,
+so valid comes from separate recordings, consistent with the period classifier. Only 11.8% of B
+sequences share a confidently linked chain with an A sequence, so A->B fine-tune gains carry limited
+in-recording leakage. Chains give no inference-time gain (sequences are scored cold); they are not used
+for any submitted input. Chain ids: runs/probes/chain_{ids,next}_m2.npy (indices: train then valid).
 Public leaderboard 2026-10-27 ~18:30 UTC: 1st 0.67434, 10th 0.67106, 50th 0.66617; ours 0.66004 (217/5526).
 
 ## Prior art (checked 2026-10-27)
