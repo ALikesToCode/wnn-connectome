@@ -18,6 +18,8 @@ score (0.617052) exactly.
 | 2026-10-26 | ens_gruP3_lstmPf (pair, train only) | 0.68503 | 0.67814 | TIMEOUT | 61m57s |
 | 2026-10-26 | ens_fin_rw1 (pair, train + valid) | | | TIMEOUT | 61m57s |
 | 2026-10-26 | lstm128_kd12fin (student of T12, train + valid) | | 0.67841* | 0.65659 | 34m22s |
+| 2026-10-27 | lstm128_kd12 (student of T12, train only) | 0.68526 | 0.67771 | 0.65671 | 35m32s |
+| 2026-10-27 | lstm128_kd12_ftall (lstm128_kd12 fine-tuned on all valid) | 0.69677* | 0.69029* | **0.66004** | 35m32s |
 
 Takeaways:
 - Row weighting by P(is_scored) moved the leaderboard 3.5x more than validation
@@ -155,8 +157,12 @@ Singles only, at most two scoring at once. All exports pass tools/parity.py (max
    - slot 2 >= slot 1 + 0.002: valid-period labels transfer; submit the seed replicate to size noise, then push
      adaptation (more valid weight, LSTM version).
    - otherwise: test period differs from valid; keep train-only students and stop fine-tuning work.
-Status: slots 1 (`lstm128_kd12`, 04MXABKE) and 2 (`lstm128_kd12_ftall`, 0FP0VOYU) submitted 00:05-00:06 UTC,
-scoring together (~35 min each alone). Rank before: 369/5504.
+Outcome (00:56 UTC): slot 1 0.65671 (inside the 0.6555-0.6570 prediction), slot 2 0.66004: +0.00333, above
+the +0.002 threshold. Valid-period fine-tuning transfers to test at ~2.2x its local gain (+0.0015 on B), so
+the test period is close to the valid period. Rank 369 -> 209/5506. Following the rule: slot 4 = seed
+replicate `gru128_kd12fin_y_s1_ft` (21NASGEA, 00:56 UTC) alongside slot 3 (2P20QHYP, 00:51 UTC); slot 5 =
+`lstm128_kd12fin_y_ft` (LSTM version of slot 3) once one of them finishes. Next: push period adaptation
+further (more valid weight, longer fine-tune, ensembles of fine-tuned students that fit 40 min).
 Three scheduled tasks ("Connectome submissions", 00:05, 00:50 and 01:40 UTC daily) wake this thread to log
 scores and submit the next planned singles; each run follows the same steps, so a missed run is picked up.
 
