@@ -47,18 +47,46 @@ def predict_split(model, split: Split, idx: np.ndarray, device, batch: int = 128
     return preds, Y, M
 
 
-def score(preds: np.ndarray, Y: np.ndarray, M: np.ndarray | None):
-    """preds/Y (n, T, 2); M (n, T) is_scored or None. Returns WP on the mask and on all rows."""
-    need = np.zeros(T, bool)
-    need[WARMUP:] = True
+def _wp_from_moments(s: np.ndarray) -> float:
+    """weighted_pearson from float64 sums (w, wy, wp, wyy, wpp, wyp) with w = |clip(y)|."""
+    W, wy, wp, wyy, wpp, wyp = s
+    if W < 1e-8:
+        return 0.0
+    my, mp = wy / W, wp / W
+    sy = np.sqrt(max(wyy / W - my * my, 0.0))
+    sp = np.sqrt(max(wpp / W - mp * mp, 0.0))
+    if sy <= 1e-8 or sp <= 1e-8:
+        return 0.0
+    return float(np.clip((wyp / W - my * mp) / (sy * sp), -1, 1))
+
+
+@torch.no_grad()
+def score(preds: np.ndarray, Y: np.ndarray, M: np.ndarray | None, block: int = 128):
+    """preds/Y (n, T, 2); M (n, T) is_scored or None. Returns WP on the mask and on all rows.
+
+    Streams blocks of sequences through the GPU and accumulates float64 weighted moments, so a full
+    valid split scores in seconds instead of minutes of numpy boolean indexing.
+    """
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    tags = ["all"] + ([] if M is None else ["mask"])
+    sums = {t: torch.zeros(6, 2, dtype=torch.float64, device=dev) for t in tags}
+    for i in range(0, len(Y), block):
+        y = torch.from_numpy(np.ascontiguousarray(Y[i:i + block, WARMUP:])).to(dev).clamp(-2, 2).double()
+        p = torch.from_numpy(np.ascontiguousarray(preds[i:i + block, WARMUP:])).to(dev).float().clamp(-2, 2).double()
+        w = y.abs()
+        for t in tags:
+            ww = w if t == "all" else w * torch.from_numpy(np.ascontiguousarray(M[i:i + block, WARMUP:])).to(dev).unsqueeze(-1)
+            wy, wp = ww * y, ww * p
+            sums[t] += torch.stack([ww.sum((0, 1)), wy.sum((0, 1)), wp.sum((0, 1)), (wy * y).sum((0, 1)),
+                                    (wp * p).sum((0, 1)), (wy * p).sum((0, 1))])
     res = {}
-    all_rows = np.broadcast_to(need, Y.shape[:2])
-    for tag, mask in [("all", all_rows), ("mask", None if M is None else (M & need))]:
-        if mask is None or not mask.any():
+    for t in tags:
+        s = sums[t].cpu().numpy()
+        if t == "mask" and not M[:, WARMUP:].any():
             continue
-        ks = [weighted_pearson(Y[..., k][mask], preds[..., k][mask]) for k in range(2)]
-        res[f"t0_{tag}"], res[f"t1_{tag}"] = ks
-        res[f"wp_{tag}"] = float(np.mean(ks))
+        ks = [_wp_from_moments(s[:, k]) for k in range(2)]
+        res[f"t0_{t}"], res[f"t1_{t}"] = ks
+        res[f"wp_{t}"] = float(np.mean(ks))
     return res
 
 
