@@ -138,6 +138,12 @@ class SeqModel(nn.Module):
         if n_aux:
             self.aux_head = nn.Linear(width, 2 * n_aux)
         self.aux_out = None
+        hist_bins = int(cfg.extra.get("hist_bins", 0))
+        if hist_bins:
+            if hist_bins < 2:
+                raise ValueError("hist_bins must be at least 2")
+            self.hist_head = nn.Linear(width, 2 * hist_bins)
+        self.hist_out = None
 
     # ---- causal feature transform -------------------------------------------------
     def init_feat_state(self, x0: torch.Tensor):
@@ -267,6 +273,8 @@ class SeqModel(nn.Module):
         else:
             y = self.head(u)
         self.aux_out = self.aux_head(u) if (self.training and hasattr(self, "aux_head")) else None
+        self.hist_out = (self.hist_head(u).reshape(*u.shape[:-1], 2, -1)
+                         if self.training and hasattr(self, "hist_head") else None)
         return y * self.cfg.out_scale, (fstate, new_hs)
 
 

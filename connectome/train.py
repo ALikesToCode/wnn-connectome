@@ -19,6 +19,7 @@ import torch
 from connectome.data import ROOT, WARMUP, Prefetcher, Split, T, holdout_split
 from connectome.metric import evaluate
 from connectome.model import ModelConfig, SeqModel
+from connectome.objectives import weighted_histogram_loss
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
 # valid half B: never used by scripts/mask_model.py, so row-weighted runs are compared on it
@@ -34,13 +35,14 @@ def detach(state):
     return fstate, out
 
 
-def weighted_mse(pred, y, row_w=None, target=None):
-    """Mean over targets of sum(w (p - y)^2) / sum(w), with w = |clip(y)| (the metric's weights).
+def weighted_mse(pred, y, row_w=None, target=None, weight_y=None):
+    """Mean target-wise weighted MSE. Targets and weight sources can be independently overridden.
 
-    target, if given, replaces y as the regression target (distillation) while w still comes from y.
+    By default, w = |clip(y)|, even when target supplies distillation predictions. weight_y permits
+    testing the effect of reusing true-label magnitudes when fitting privileged teacher targets.
     """
     yc = y.clamp(-2, 2)
-    w = yc.abs()
+    w = yc.abs() if weight_y is None else weight_y.clamp(-2, 2).abs()
     if row_w is not None:
         w = w * row_w
     tgt = yc if target is None else target
@@ -157,6 +159,11 @@ def main():
                     help="probability of zeroing each raw feature group of a training sequence")
     ap.add_argument("--in-mlp", type=int, default=0, help="hidden width of a 2-layer input encoder (0 = one Linear)")
     ap.add_argument("--book-encoder", action="store_true", help="depth-convolutional book encoder (teacher-only export)")
+    ap.add_argument("--hist-bins", type=int, default=0, help="bins per target in a training-only HL-Gauss head")
+    ap.add_argument("--hist-sigma", type=float, default=0.1)
+    ap.add_argument("--hist-weight", type=float, default=0.3)
+    ap.add_argument("--hist-target", choices=("label", "teacher"), default="label",
+                    help="teacher uses the configured teacher/label mixture")
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--chunk", type=int, default=1000)
@@ -186,6 +193,8 @@ def main():
     ap.add_argument("--aux-weight", type=float, default=0.3)
     ap.add_argument("--distill", default="", help="teacher prediction file data/<split>/<name>.npy")
     ap.add_argument("--distill-alpha", type=float, default=0.5, help="target = a * teacher + (1 - a) * y")
+    ap.add_argument("--distill-weight", choices=("label", "teacher", "uniform"), default="label",
+                    help="MSE magnitude weight source; teacher/uniform require --distill")
     ap.add_argument("--distill-alpha-valid", type=float, default=-1.0,
                     help="distill alpha for valid sequences in training (default: same as --distill-alpha)")
     ap.add_argument("--valid-true-mask", action="store_true",
@@ -195,6 +204,12 @@ def main():
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    if args.distill_weight != "label" and not args.distill:
+        ap.error("--distill-weight teacher/uniform requires --distill")
+    if args.hist_target == "teacher" and args.hist_bins and not args.distill:
+        ap.error("--hist-target teacher requires --distill")
+    if args.hist_bins and (args.hist_bins < 2 or args.hist_sigma <= 0 or not math.isfinite(args.hist_sigma)):
+        ap.error("histogram head needs at least two bins and a finite positive sigma")
     if args.book_encoder and (args.no_diff or not args.d_in):
         ap.error("--book-encoder requires first differences and an input projection")
     aux_offsets = [int(v) for v in args.aux.split(",")] if args.aux else []
@@ -223,7 +238,7 @@ def main():
                                  ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
                                  ("event_rnn", args.event_rnn), ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
                                  ("fe_evd", args.fe_evd), ("fe_ext", args.fe_ext),
-                                 ("book_encoder", args.book_encoder)) if v},
+                                 ("book_encoder", args.book_encoder), ("hist_bins", args.hist_bins)) if v},
     )
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
@@ -296,12 +311,17 @@ def main():
             pw = extra[:1] if use_p else []
             x = x.to(device, non_blocking=True)
             y = y.to(device, non_blocking=True)
+            weight_y = None
             if use_t:
                 tch = extra[-1].to(device, non_blocking=True).float().clamp(-2, 2)
                 al = args.distill_alpha
                 if args.distill_alpha_valid >= 0 and per_split[key][0] is valid:
                     al = args.distill_alpha_valid
                 tgt_all = al * tch + (1 - al) * y.clamp(-2, 2)
+                if args.distill_weight == "teacher":
+                    weight_y = tch
+                elif args.distill_weight == "uniform":
+                    weight_y = torch.ones_like(y)
             if args.aug_noise and per_split[key][0] is train:
                 x = held_noise(x, args.aug_noise)
             if args.aug_group_drop and per_split[key][0] is train:
@@ -322,7 +342,8 @@ def main():
                     pr = mtrue.to(device, non_blocking=True).float()
                 rw = (pr + args.row_floor) ** args.row_weight
             if args.dens_drop and per_split[key][0] is train:
-                x, y, (rw_, tgt_) = densify(x, y, [rw if use_p else None, tgt_all if use_t else None], args.dens_drop)
+                x, y, (rw_, tgt_, weight_y) = densify(
+                    x, y, [rw if use_p else None, tgt_all if use_t else None, weight_y], args.dens_drop)
                 rw = rw_ if use_p else None
                 tgt_all = tgt_ if use_t else None
             state = None
@@ -336,16 +357,21 @@ def main():
                     state = detach(state)
                     continue
                 p, yy = pred[:, lo:], yc[:, lo:]
+                rwc = rw[:, s + lo:s + args.chunk, None] if use_p else None
+                tgt = tgt_all[:, s + lo:s + args.chunk] if use_t else None
+                wy = weight_y[:, s + lo:s + args.chunk] if weight_y is not None else None
                 if args.loss == "mse":
-                    loss = weighted_mse(p, yy, rw[:, s + lo:s + args.chunk, None] if use_p else None,
-                                        tgt_all[:, s + lo:s + args.chunk] if use_t else None)
+                    loss = weighted_mse(p, yy, rwc, tgt, wy)
                 elif args.loss == "corr":
                     loss = weighted_corr_loss(p, yy)
                 else:
                     # mse as configured (row weights, teacher targets) plus a weighted Pearson term on the labels
-                    rwc = rw[:, s + lo:s + args.chunk, None] if use_p else None
-                    loss = (weighted_mse(p, yy, rwc, tgt_all[:, s + lo:s + args.chunk] if use_t else None)
+                    loss = (weighted_mse(p, yy, rwc, tgt, wy)
                             + args.corr_weight * weighted_corr_loss(p, yy, rwc))
+                if args.hist_bins:
+                    htgt = tgt if args.hist_target == "teacher" else None
+                    loss = loss + args.hist_weight * weighted_histogram_loss(
+                        model.hist_out[:, lo:], yy, rwc, htgt, args.hist_sigma)
                 if aux_offsets:
                     t_idx = torch.arange(s + lo, s + xc.shape[1], device=device)
                     aux = model.aux_out[:, lo:].float()
