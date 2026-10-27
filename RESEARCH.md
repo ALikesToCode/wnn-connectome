@@ -125,7 +125,7 @@ All student trials use six epochs and the same train-only protocol. Promote a fi
 before spending on calibration/export. Teacher-only future-context scores are not student gains. The
 aspirational target is 0.70 B, but the trial setup is not a promise of achieving it.
 
-## Parallel recurrent memory and ordinal flow: OFI training, scan performance work
+## Parallel recurrent memory and ordinal flow: minGRU trials running
 
 - [Were RNNs All We Needed?, v3](https://arxiv.org/html/2410.01201v3), Appendix B, gives a minimal
   recurrence h=(1-z)*h_prev+z*g(Vx), where z depends on current input rather than previous hidden state.
@@ -153,14 +153,22 @@ alpha1 and the same six-epoch train-only protocol. Before any new B evaluation, 
 minGRUs only if finite-gradient/float32-scan checks pass and synthetic full-step speed beats FP32 by
 at least 20%; otherwise use FP32. Feature GRU remains FP32. Initial minGRU source 78a23d1 passes 41 new
 numerical/causality tests but is about 8x slower than GRU2 in batch16/T1000 forward+backward timing:
-160.020 ms FP32 / 159.312 ms BF16 versus 20.327 ms GRU FP32. It needs FP64 log-prefix arithmetic to pass
-the numerical checks. A single bounded direct affine-scan speed/memory attempt is in progress, without
-changing the mathematical recurrence or weakening tests; full-batch checking still precedes minGRU fits.
+160.020 ms FP32 / 159.312 ms BF16 versus 20.327 ms GRU FP32. That initial log scan needed FP64 to pass
+the numerical checks. A bounded direct affine-scan replacement (6ede4cb) then passes 47 tests with no
+weakened tolerances and improves batch16 full-step FP32 timing from 163.85 to 49.50 ms. BF16 fails the
+20% speed-benefit rule; both trials use FP32. However, full batch128 still peaks at 8.68 GiB and one CLI
+training batch takes 29.97 s. Exact sequence microbatching (d8e593a) shares each target's full-batch
+weight denominator across eight micros16, preserving effective batch128 and one optimizer/scheduler
+update per original chunk. CPU-double loss/gradient/AdamW equivalence, CUDA gradients, compact state,
+and an actual count of 20 optimizer updates pass. CLI smoke time falls to 8.88 s and peak allocation to
+3.63 GiB, but changing shared load prevents treating this as a guaranteed whole-fit speedup.
 
-The OFI integration 86ba458 passes all 218 legacy+flow tests (two existing warnings), intentionally
-excluding the active minGRU test module, and a real-data full-batch smoke. The preregistered six-epoch
-OFI GRU has now launched; neither minGRU has. State: runs/architecture_round.json. Keep the same promotion
-gate and block unsupported CPU exports; implementation tests are not model-quality evidence.
+Final combined suite: 288 passed, no skips, two existing warnings. The OFI six-epoch trial finishes at
+all-valid/B 0.68800045/0.68146458, +0.00057699 B but below the gate; no calibration/export work is
+justified. Both full minGRU variants are now running through persistent resource-limited queue
+workers, FP32/micros16, after real-data and CLI checks. State: runs/architecture_round.json. Keep the
+same final-epoch promotion gate and block unsupported CPU exports; implementation/performance gains
+are not model-quality gains.
 
 ## Period adaptation and conditional readouts
 

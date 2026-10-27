@@ -437,7 +437,7 @@ teacher WP and useful magnitude prediction did not translate to a qualifying cau
 Protocol/state: runs/moment_round.json; final report: runs/probes/moment_students_final.json.
 No live moment-training tasks remain. Best validated calibrated B stays 0.68417; no submission-plan change.
 
-Next discriminating tests, **OFI full trial launched; minGRU scan optimization pending**:
+Architecture/flow round, **OFI did not qualify; both minGRU variants dispatched**:
 1. `mingru128x4_la16_e6_v1`: four residual pre-normalized minGRU blocks, hidden/input 128, ordinary
    zero gate bias. Removes hidden-to-gate matrix dependence and permits parallel time scans in training.
 2. `mingru128x4_tau512_la16_e6_v1`: same model, with initial channel retention times log-spaced from
@@ -463,28 +463,61 @@ No paper result establishes finance-specific gains. Initial minGRU implementatio
 41 new tests (including CUDA BF16); a synthetic regression subset passes 179 tests, not the full real-data /
 engine suite. Actual parameters: minGRU4 228,226 versus GRU2 227,202. Ordinary-model rowwise output error
 8.94e-7, chunked error 2.98e-7; FP32 block gradient difference 3.34e-6. FP32 log-prefix cancellation had
-failed checks, so the committed scan uses FP64 arithmetic, contiguous time-last layout and 1000-row
+failed checks, so that initial log scan used FP64 arithmetic, contiguous time-last layout and 1000-row
 prefix restarts with real carried state, not weakened tolerances. Initial batch16/T1000 forward+backward
 (no optimizer) timings: GRU2 FP32 20.327 ms; minGRU4 FP32 160.020 ms / BF16 159.312 ms. Comparable parameter
 count did NOT yield fast training here; BF16 shows no useful benefit in this kernel.
-One bounded dependency-free direct affine-scan optimization is delegated as connectome-mingru-affine-scan-r1.
-It may replace the log scan only with passing numerical/gradient checks and convincing measured speed /
-memory; otherwise keep the original. No broad kernel search or full minGRU fit yet. Batch128 memory/time
-smoke and final precision choice remain required before starting either minGRU candidate.
+The bounded direct affine-scan attempt succeeded: commit 6ede4cb, 47 tests passing without relaxed
+numerical tolerances. Time-last affine composition avoids log-prefix subtraction; the old log scan is
+retained as a reference. Batch16 full-step (forward/loss/backward/AdamW) low-contention median improves
+163.85 to 49.50 ms, 3.31x, but allocated memory grows 759 to 1016 MiB. BF16 is only 4.97% faster in the
+stable window, below the fixed 20% rule, and full-model BF16/log-versus-affine differences are not
+FP32-equivalent. Select **FP32 for both variants**.
+
+Real-data batch128 smoke passes both tau0/tau512 across all 20 chunks: finite losses/gradients, FP32
+states, peak 8.678 GiB allocated / about 9.2 GiB reserved. Per-step timings with extra finite checks under
+contention are 1.62/1.90 s. A production CLI one-batch tau512 smoke takes 29.97 s for 20 optimizer steps,
+too costly to extrapolate from batch16 alone. Do not silently change the effective batch to 16.
+
+Exact sequence microbatch execution, commit d8e593a: `--batch 128 --micro-batch 16` retains the SAME global
+per-target weight denominators across eight micros, then clips/steps AdamW and scheduler once per
+original 1000-row chunk. This is not averaging independently normalized micro losses. Compact cloned
+states retain the same truncated-BPTT boundaries without keeping whole scan activation buffers alive.
+CPU float64 tests compare loss/gradients and three AdamW updates against the full batch, including
+uneven micros, warmup-only carry and zero target weights; CUDA FP32 gradients also pass. Real CLI
+instrumentation counts exactly 20 optimizer updates, not 160. Its one-batch train time is 8.88 s versus
+29.97 s, with peak allocated/reserved 3.630/3.795 GiB. This single smoke under changing shared-GPU load
+is indicative, not a whole-fit speed guarantee or model-quality result. Float32 accumulation order is
+not bitwise identical. Report: runs/probes/min_gru_microbatch_execution_v1.json.
+
+Final combined suite after affine scan, flow integration and microbatching: **288 passed**, no skips,
+two existing warnings; 133 focused loss/microbatch/flow tests pass, basic lint passes. Default execution
+is unchanged; the new micro path rejects unsupported loss/head/dropout/mixed-precision combinations.
 
 Ordinal-flow helper commit 4509afc and integration 86ba458 add --fe-ofi, preserve disabled/default model
 behavior, reject drop_cols bypass, and explicitly block unsupported export. All 30 flow tests pass;
-60 related tests pass. The complete legacy+flow suite passes **218 tests**, no skips, two existing
-warnings; test_min_gru.py was intentionally excluded while its independent scan work is active. A final
-combined check is still required after that work. New basic lint findings: zero in all four integration
-files. Full-batch real-data CLI smoke (batch128, 256 train / 8 valid sequences) passes with 230,018 model
+60 related tests pass. The earlier legacy+flow suite passed **218 tests**, no skips, two existing
+warnings, while intentionally excluding the active minGRU work. The final 288-test combined run above
+now covers everything. New basic lint findings: zero in all four integration files. Full-batch real-data CLI smoke (batch128, 256 train / 8 valid sequences) passes with 230,018 model
 parameters and GPU peak allocated/reserved 3.708/5.008 GiB. Smoke scores are not quality evidence.
 
-After these checks and a fresh hardware check, `gru128_la16_ofi_e6_v1` was launched as tracked task
-`baq7nk3wt`, six full epochs, original fixed recipe above, two CPU threads, GPU fraction0.47, blade-testlock.
-MinGRU fits remain not started; at most two full fits may run together. State/protocol:
-runs/architecture_round.json. Native completion notification will report OFI success or failure; do not
-start a duplicate. References: https://arxiv.org/html/1011.6402v3 and https://arxiv.org/html/1907.06230v2.
+OFI six-epoch full trial `gru128_la16_ofi_e6_v1` completes with exit0 (task `baq7nk3wt`): all-valid
+0.68800045 / B 0.68146458, only +0.00057699 B over the original reference, below 0.68289. Not promoted;
+do not fit a head/fine-tune or implement its CPU branch on this result. No replicated/significance claim.
+
+After all checks and a fresh hardware check, both full minGRU fits were dispatched exactly once through
+the existing persistent systemd queue workers, each with two compute threads, GPU fraction0.47 and
+blade-testlock. They use FP32, effective batch128, micros16 and the original six-epoch protocol above.
+Both live metadata files confirm 228,226 parameters, 10,207 training sequences and 9,480 scheduled
+optimizer updates; arguments differ ONLY in run name and initial retention spectrum. Both stdout logs
+show active training beyond batch20 of epoch0. Persistent workers avoid an arbitrary two-hour training
+cutoff; at most two full fits run together.
+State/protocol: runs/architecture_round.json. The original queue observer manifest was append-only
+extended from 11 completed jobs to 13 (adding only these two minGRUs; standalone moment/OFI runs stay
+separate). Observer task `b05271hz4` waits up to two hours for final records/failures. If that observer
+times out, it does NOT stop training: inspect recorded progress/worker health once and re-arm the same
+observer, never duplicate the fits. No new minGRU B score has been used for selection.
+References: https://arxiv.org/html/1011.6402v3 and https://arxiv.org/html/1907.06230v2.
 Those studies relate flow to contemporaneous price changes, not this competition's future anonymized
 targets. Strictly increasing within-column price transforms preserve comparisons, but clipping can hide
 changes and separate size transforms destroy physical units; sigmoid is only a fixed bounded proxy.
