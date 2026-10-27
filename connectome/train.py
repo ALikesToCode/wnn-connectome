@@ -19,6 +19,12 @@ import torch
 from connectome.data import ROOT, WARMUP, Prefetcher, Split, T, holdout_split
 from connectome.metric import evaluate
 from connectome.model import ModelConfig, SeqModel
+from connectome.moments import (
+    DISTILL_WEIGHTS,
+    distillation_targets,
+    validate_distillation,
+    validate_teacher_shape,
+)
 from connectome.objectives import weighted_histogram_loss
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
@@ -194,8 +200,8 @@ def main():
     ap.add_argument("--aux-weight", type=float, default=0.3)
     ap.add_argument("--distill", default="", help="teacher prediction file data/<split>/<name>.npy")
     ap.add_argument("--distill-alpha", type=float, default=0.5, help="target = a * teacher + (1 - a) * y")
-    ap.add_argument("--distill-weight", choices=("label", "teacher", "uniform"), default="label",
-                    help="MSE magnitude weight source; teacher/uniform require --distill")
+    ap.add_argument("--distill-weight", choices=DISTILL_WEIGHTS, default="label",
+                    help="MSE weight source; moments needs a four-channel packet and alpha 1")
     ap.add_argument("--distill-alpha-valid", type=float, default=-1.0,
                     help="distill alpha for valid sequences in training (default: same as --distill-alpha)")
     ap.add_argument("--valid-true-mask", action="store_true",
@@ -205,8 +211,12 @@ def main():
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
-    if args.distill_weight != "label" and not args.distill:
-        ap.error("--distill-weight teacher/uniform requires --distill")
+    try:
+        validate_distillation(args.distill_weight, args.distill, args.distill_alpha, args.distill_alpha_valid)
+    except ValueError as e:
+        ap.error(str(e))
+    if args.distill_weight == "moments" and args.loss != "mse":
+        ap.error("--distill-weight moments requires --loss mse")
     if args.hist_target == "teacher" and args.hist_bins and not args.distill:
         ap.error("--hist-target teacher requires --distill")
     if args.hist_bins and (args.hist_bins < 2 or args.hist_sigma <= 0 or not math.isfinite(args.hist_sigma)):
@@ -253,6 +263,9 @@ def main():
 
     t_name = args.distill or None
     train, valid = Split("train", args.p_name, t_name), Split("valid", args.p_name, t_name)
+    if t_name:
+        for split in (train, valid):
+            validate_teacher_shape(split.Ta.shape, split.Y.shape, args.distill_weight)
     tr_idx, ho_idx = holdout_split(train.n, args.holdout, seed=0)
     if args.max_train:
         tr_idx = tr_idx[:args.max_train]
@@ -321,15 +334,11 @@ def main():
             y = y.to(device, non_blocking=True)
             weight_y = None
             if use_t:
-                tch = extra[-1].to(device, non_blocking=True).float().clamp(-2, 2)
+                packet = extra[-1].to(device, non_blocking=True)
                 al = args.distill_alpha
                 if args.distill_alpha_valid >= 0 and per_split[key][0] is valid:
                     al = args.distill_alpha_valid
-                tgt_all = al * tch + (1 - al) * y.clamp(-2, 2)
-                if args.distill_weight == "teacher":
-                    weight_y = tch
-                elif args.distill_weight == "uniform":
-                    weight_y = torch.ones_like(y)
+                tgt_all, weight_y = distillation_targets(packet, y, al, args.distill_weight)
             if args.aug_noise and per_split[key][0] is train:
                 x = held_noise(x, args.aug_noise)
             if args.aug_group_drop and per_split[key][0] is train:
