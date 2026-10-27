@@ -35,6 +35,7 @@ from connectome.moments import (
     validate_teacher_shape,
 )
 from connectome.objectives import weighted_histogram_loss
+from connectome.online_teacher import load_teacher, teacher_outputs
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
 # valid half B: never used by scripts/mask_model.py, so row-weighted runs are compared on it
@@ -267,6 +268,11 @@ def main():
                     help="MSE weight source; moments needs a four-channel packet and alpha 1")
     ap.add_argument("--distill-alpha-valid", type=float, default=-1.0,
                     help="distill alpha for valid sequences in training (default: same as --distill-alpha)")
+    ap.add_argument("--online-teacher", default="",
+                    help="frozen scripts/tcn_teacher.py checkpoint run on every training batch after augmentation")
+    ap.add_argument("--distill-online", action="store_true",
+                    help="distill from the online teacher's outputs instead of a cached --distill file")
+    ap.add_argument("--teacher-chunk", type=int, default=16, help="sequences per online teacher forward pass")
     ap.add_argument("--valid-true-mask", action="store_true",
                     help="for valid sequences in training, weight rows by the true is_scored mask instead of P")
     ap.add_argument("--init", default="", help="start from this checkpoint's weights and feature stats (fine-tuning)")
@@ -281,13 +287,24 @@ def main():
         ap.error("--micro-batch supports FP32 mingru MSE without auxiliary heads or dropout")
     try:
         validate_min_gru_tau(args.rnn, args.min_gru_tau_max)
-        validate_distillation(args.distill_weight, args.distill, args.distill_alpha, args.distill_alpha_valid)
+        validate_distillation(args.distill_weight, args.distill or args.distill_online, args.distill_alpha,
+                              args.distill_alpha_valid)
     except ValueError as e:
         ap.error(str(e))
+    if args.distill_online and (not args.online_teacher or args.distill):
+        ap.error("--distill-online requires --online-teacher and replaces --distill")
+    if args.online_teacher and not args.distill_online:
+        ap.error("--online-teacher needs a consumer: --distill-online")
+    if args.online_teacher and not Path(args.online_teacher).is_file():
+        ap.error(f"--online-teacher checkpoint not found: {args.online_teacher}")
+    if args.teacher_chunk < 1:
+        ap.error("--teacher-chunk must be positive")
+    if args.distill_online and args.distill_weight == "moments":
+        ap.error("--distill-weight moments needs a four-channel cached packet; the online TCN gives two outputs")
     if args.distill_weight == "moments" and args.loss != "mse":
         ap.error("--distill-weight moments requires --loss mse")
-    if args.hist_target == "teacher" and args.hist_bins and not args.distill:
-        ap.error("--hist-target teacher requires --distill")
+    if args.hist_target == "teacher" and args.hist_bins and not (args.distill or args.distill_online):
+        ap.error("--hist-target teacher requires --distill or --distill-online")
     if args.hist_bins and (args.hist_bins < 2 or args.hist_sigma <= 0 or not math.isfinite(args.hist_sigma)):
         ap.error("histogram head needs at least two bins and a finite positive sigma")
     if args.hist_readout and args.hist_bins < 2:
@@ -314,6 +331,7 @@ def main():
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
     device = torch.device("cuda")
+    teacher = load_teacher(args.online_teacher, device) if args.online_teacher else None
     out = RUNS / args.name
     out.mkdir(parents=True, exist_ok=True)
 
@@ -399,6 +417,7 @@ def main():
             per_split.setdefault(id(jobs[j][0]), (jobs[j][0], []))[1].append(jobs[j][1])
         use_p = args.row_weight > 0
         use_t = bool(args.distill)
+        has_t = use_t or args.distill_online
         iters = {k: iter(Prefetcher(s, b, with_p=use_p, with_t=use_t, reuse=True)) for k, (s, b) in per_split.items()}
         seq_order = [id(jobs[j][0]) for j in order]
         for bi, key in enumerate(seq_order):
@@ -407,11 +426,11 @@ def main():
             x = x.to(device, non_blocking=True)
             y = y.to(device, non_blocking=True)
             weight_y = None
+            al = args.distill_alpha
+            if args.distill_alpha_valid >= 0 and per_split[key][0] is valid:
+                al = args.distill_alpha_valid
             if use_t:
                 packet = extra[-1].to(device, non_blocking=True)
-                al = args.distill_alpha
-                if args.distill_alpha_valid >= 0 and per_split[key][0] is valid:
-                    al = args.distill_alpha_valid
                 tgt_all, weight_y = distillation_targets(packet, y, al, args.distill_weight)
             if args.aug_noise and per_split[key][0] is train:
                 x = held_noise(x, args.aug_noise)
@@ -432,11 +451,20 @@ def main():
                 if args.valid_true_mask and per_split[key][0] is valid:
                     pr = mtrue.to(device, non_blocking=True).float()
                 rw = (pr + args.row_floor) ** args.row_weight
+            kept = None
             if args.dens_drop and per_split[key][0] is train:
-                x, y, (rw_, tgt_, weight_y) = densify(
-                    x, y, [rw if use_p else None, tgt_all if use_t else None, weight_y], args.dens_drop)
+                # kept marks the rows densify did not pad; online teacher weights must vanish on padding too
+                x, y, (rw_, tgt_, weight_y, kept) = densify(
+                    x, y, [rw if use_p else None, tgt_all if use_t else None, weight_y,
+                           torch.ones_like(y[..., 0]) if teacher is not None else None], args.dens_drop)
                 rw = rw_ if use_p else None
                 tgt_all = tgt_ if use_t else None
+            if teacher is not None:
+                packet, _ = teacher_outputs(teacher, x, args.teacher_chunk)
+                if args.distill_online:
+                    tgt_all, weight_y = distillation_targets(packet, y, al, args.distill_weight)
+                    if kept is not None and weight_y is not None:
+                        weight_y = weight_y * kept[..., None]
             state = None
             for s in range(0, T, args.chunk):
                 xc, yc = x[:, s:s + args.chunk], y[:, s:s + args.chunk]
@@ -446,7 +474,7 @@ def main():
                     loss, state = backward_mse_microbatches(
                         model, xc, yc, args.micro_batch, state,
                         rw[:, s:s + args.chunk, None] if use_p else None,
-                        tgt_all[:, s:s + args.chunk] if use_t else None,
+                        tgt_all[:, s:s + args.chunk] if has_t else None,
                         weight_y[:, s:s + args.chunk] if weight_y is not None else None, lo)
                     if loss is None:
                         continue
@@ -459,7 +487,7 @@ def main():
                         continue
                     p, yy = pred[:, lo:], yc[:, lo:]
                     rwc = rw[:, s + lo:s + args.chunk, None] if use_p else None
-                    tgt = tgt_all[:, s + lo:s + args.chunk] if use_t else None
+                    tgt = tgt_all[:, s + lo:s + args.chunk] if has_t else None
                     wy = weight_y[:, s + lo:s + args.chunk] if weight_y is not None else None
                     if args.loss == "histogram":
                         htgt = tgt if args.hist_target == "teacher" else None

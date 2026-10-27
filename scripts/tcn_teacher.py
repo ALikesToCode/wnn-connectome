@@ -52,7 +52,8 @@ class TCN(nn.Module):
         f = torch.cat([x, d], -1)
         return ((f - self.feat_mean) / self.feat_std).transpose(1, 2)
 
-    def forward(self, x):
+    def forward(self, x, features=False):
+        """features: also return the activation fed to head2, (B, T, channels)."""
         if self.lookahead:
             # row t sees rows up to t + lookahead (the last row repeats past the end)
             L = self.lookahead
@@ -66,7 +67,9 @@ class TCN(nn.Module):
             g = torch.tanh(a) * torch.sigmoid(b)
             h = h + res(g)
             s = s + skip(g)
-        return self.head2(F.silu(self.head1(F.silu(s)))).transpose(1, 2)    # (B, T, 2)
+        z = F.silu(self.head1(F.silu(s)))
+        out = self.head2(z).transpose(1, 2)    # (B, T, 2)
+        return (out, z.transpose(1, 2)) if features else out
 
 
 @torch.no_grad()
