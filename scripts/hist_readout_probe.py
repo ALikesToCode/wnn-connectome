@@ -55,8 +55,8 @@ def extract(base, batch=16, device="cuda"):
     ck = torch.load(base, weights_only=False, map_location="cpu")
     model = SeqModel(ModelConfig.from_json(ck["config"])).to(dev).eval()
     model.load_state_dict(ck["state_dict"])
-    if not hasattr(model, "hist_head") or not hasattr(model, "head"):
-        raise ValueError("probe requires a histogram auxiliary head and a linear point head")
+    if model.cfg.extra.get("hist_readout") or not hasattr(model, "hist_head") or not hasattr(model, "head"):
+        raise ValueError("probe requires a histogram auxiliary head and an ordinary linear point readout")
     bins = int(model.cfg.extra["hist_bins"])
     cap = {}
     hook = model.head.register_forward_pre_hook(lambda _, a: cap.__setitem__("u", a[0]))

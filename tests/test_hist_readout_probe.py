@@ -3,8 +3,9 @@ import pytest
 import torch
 
 from connectome.metric import weighted_pearson
+from connectome.model import ModelConfig, SeqModel
 from connectome.objectives import histogram_mean
-from scripts.hist_readout_probe import choose_alpha, mixture_moments, pair_score
+from scripts.hist_readout_probe import choose_alpha, extract, mixture_moments, pair_score
 
 
 def moments(y, p, q, mask):
@@ -58,3 +59,11 @@ def test_A_only_selection_and_unchanged_head_tie():
 def test_nonconvex_blend_is_rejected(alpha):
     with pytest.raises(ValueError, match="convex"):
         mixture_moments(np.zeros((3, 10, 2)), alpha)
+
+
+def test_auxiliary_probe_rejects_an_already_direct_histogram_model(tmp_path):
+    model = SeqModel(ModelConfig(hidden=8, d_in=8, extra={"hist_bins": 16, "hist_readout": True}))
+    ckpt = tmp_path / "direct.pt"
+    torch.save({"config": model.cfg.to_json(), "state_dict": model.state_dict()}, ckpt)
+    with pytest.raises(ValueError, match="ordinary linear point"):
+        extract(ckpt, device="cpu")
