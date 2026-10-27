@@ -87,14 +87,15 @@ readout mode until a matching runtime exists. Both runs have finished: LA16-targ
 0.67862 versus the ordinary-MSE student's 0.68089, and real-label control B 0.67493. Neither is promoted;
 do not implement a new histogram runtime on these results.
 
-## Expected-magnitude distillation: implementation-stage hypothesis
+## Expected-magnitude distillation: verified implementation, teacher training
 
 Let Y be clipped to [-2, 2], W=abs(Y), X the student's causal history, and U=(X,Z) a hypothetical teacher
 context containing X plus privileged future information. Define A(U)=E[W|U]. For any fixed T(U), the
 A-weighted T-target gradient is the conditional expectation of the actual-W-weighted gradient, since
-f(X) and T(U) are known given U. Thus it has the same population expectation with less conditional
-weight noise. With ideal T(U)=E[WY|U]/A(U), the causal optimum is E[WY|X]/E[W|X]. The common causal P3
-row factor cancels conditionally on X. This is an algebraic motivation, not an empirical gain or a claim
+f(X) and T(U) are known given U. With unnormalized loss or a fixed/population denominator it has the
+same population expectation with less conditional weight noise; random minibatch normalization does
+not guarantee that identity. With ideal T(U)=E[WY|U]/A(U), the causal optimum is E[WY|X]/E[W|X]. The common
+causal P3 row factor cancels conditionally on X. This is an algebraic motivation, not an empirical gain or a claim
 that the tested finite-window teacher satisfies the assumptions.
 
 A distribution teacher trained with **row-weighted, not abs(Y)-weighted**, Gaussian-bin CE can estimate
@@ -103,12 +104,15 @@ T=sum(q*abs(c)*c)/A. Contrast two causal students with exactly these same T targ
 weights versus predicted A. This differs from both direct histogram student training and the failed
 abs(T) heuristic. In particular, symmetric uncertainty can yield T=0 but positive A.
 
-The planned fixed protocol is lookahead 16, 64 bins, sigma 0.1, two teacher epochs, then six student
-epochs, alpha 1, unchanged GRU128 and P3 settings. Finite teacher context (not all recurrent history),
-learned density error, Gaussian smoothing, binning, in-sample fitting and finite-batch weight normalization
-can break exact equivalence in practice. Implementation/tests are delegated; no full teacher/student
-run or full target generation has been started for this hypothesis. Keep the same promotion gate and
-ordinary two-output CPU student; the future-context density teacher is never submitted.
+The fixed protocol is lookahead 16, 64 bins, sigma 0.1, two teacher epochs, then six student epochs,
+alpha 1, unchanged GRU128 and P3 settings. Finite teacher context (not all recurrent history), learned
+density error, Gaussian smoothing, binning, in-sample fitting and finite-batch weight normalization can
+break exact equivalence in practice. Source commit a71f50a passes the full CPU suite (185 passed,
+3 CUDA skips), GPU-available focused suite (64 passed), and full-batch real-data GPU integration smoke.
+The full teacher is now training and will publish paired mean/magnitude targets; the matched students
+are not queued until that producer finishes successfully. State: runs/moment_round.json. No new student
+score yet. Keep the same promotion gate and ordinary two-output CPU student; the future-context density
+teacher is never submitted.
 
 All student trials use six epochs and the same train-only protocol. Promote a final B score >=0.68289
 before spending on calibration/export. Teacher-only future-context scores are not student gains. The

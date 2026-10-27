@@ -380,7 +380,7 @@ runs/probes/teacher_fit_gap.{json,npz}. No strong evidence here for large teache
 400 heldout sequences leave wide intervals: this does not prove no overfitting or rule out useful OOF
 gains. Do not automatically spend on two OOF teachers based on an unconfirmed explanation.
 
-Next mechanism, **implementation only; no new full runs queued yet**: moment-aware privileged
+Next mechanism, **implementation verified; density teacher now running**: moment-aware privileged
 distillation. Keep real-label magnitude weighting as the reference; it is not inherently double counting.
 An ordinary-density teacher learns Gaussian-bin CE with P3 row weights only, then emits four channels:
 weighted conditional mean T0/T1 and expected absolute label A0/A1. For bin centers c and probabilities q,
@@ -389,17 +389,35 @@ therefore abs(T) is not an estimate of A in general, consistent with the failed 
 
 Under ideal nested context U=(student history X, teacher future information Z), W=abs(clip(Y)),
 A=E[W|U], and any fixed teacher T(U), replacing W with A in the student's T-target MSE preserves the
-expected gradient and removes conditional weight noise. If T=E[W*clip(Y)|U]/A, the ideal student optimum
-is E[W*clip(Y)|X]/E[W|X], the metric-weighted conditional mean. The finite TCN context does not literally
-contain arbitrary recurrent history; estimated density, midpoint discretization, Gaussian smoothing,
-in-sample teacher fitting and finite minibatch normalization all limit this argument. No promised gain.
+expected gradient with unnormalized loss or a fixed/population denominator, and removes conditional
+weight noise. Random minibatch normalization need not preserve that identity. If T=E[W*clip(Y)|U]/A,
+the ideal student optimum is E[W*clip(Y)|X]/E[W|X], the metric-weighted conditional mean. A finite TCN
+context need not contain all recurrent history; estimated density, midpoint discretization, Gaussian
+smoothing, in-sample teacher fitting and finite minibatch normalization all limit this argument. No
+promised gain.
 
-Proposed fixed comparison after source review/tests: one lookahead-16 density teacher, 64 bins, sigma 0.1,
-two epochs; two ordinary GRU128 six-epoch students, alpha 1, same teacher mean targets and P3 weighting.
-Control uses actual abs(Y), treatment the paired expected-magnitude channels. No histogram student head
-or new inference branch. Same B >=0.68289 gate before adaptation/export; B remains a reused research
-holdout. Do not start full training or target generation merely because implementation files exist.
-Source implementation task: connectome-moment-distillation-r1; no OOF teacher is being trained.
+Fixed comparison: one lookahead-16 density teacher, 64 bins, sigma 0.1, two epochs; two ordinary GRU128
+six-epoch students, alpha 1, same teacher mean targets and P3 weighting. Control uses actual abs(Y),
+treatment the paired expected-magnitude channels. No histogram student head or new inference branch.
+Same B >=0.68289 gate before adaptation/export; B remains a reused research holdout.
+
+Implementation commit a71f50a: connectome/moments.py, scripts/moment_teacher.py, trainer packet support,
+and tests/test_moment_distillation.py. Full CPU suite: **185 passed, 3 CUDA-dependent skipped**, two
+existing warnings. Parent GPU-available focused data/moment suite: **64 passed** (including pinned-buffer
+coverage). Independent real-data GPU smoke passes a full batch16 teacher optimizer step, streaming
+four-channel float16 prediction file, and two recurrent chunks under each student weight mode. Peak
+allocated / reserved GPU memory: 4.328 / 5.340 GiB. These are implementation checks, not quality scores.
+Source review confirms ordinary-density CE excludes abs(Y), whereas evaluation retains the real metric.
+A regression test explicitly shows the finite-batch normalized-gradient caveat; defaults are unchanged.
+
+Full producer launched only after these checks: runs/moment_la16_h64s01_e2_v1/, background task
+`bvzb2yfjy`, through blade-testlock with two CPU threads and GPU fraction 0.47. Both teacher fitting and
+exclusive target publication run in that tracked command. Stdout confirms real GPU training beyond batch
+100 of epoch 0. It writes MOMLA16_H64S01_V1 packets valid first, train last. Students remain **not queued**
+until successful producer completion and packet checks. Protocol/state: runs/moment_round.json;
+log: runs/moment_la16_h64s01_e2_v1.stdout.log. Wait for the tracked completion notification, do not launch
+another producer or re-arm the completed eleven-job watcher. No OOF teacher is being trained; no new
+student quality result, runtime branch, archive, or submission-plan change yet.
 
 Live manifest: runs/ambitious_round.json. Monitor state: runs/ambitious_watch.json. The local monitor
 reports completed jobs, threshold crossings, failures and stopped workers; re-arm after expiry with:
