@@ -155,6 +155,8 @@ Singles only, at most two scoring at once. All exports pass tools/parity.py (max
    - slot 2 >= slot 1 + 0.002: valid-period labels transfer; submit the seed replicate to size noise, then push
      adaptation (more valid weight, LSTM version).
    - otherwise: test period differs from valid; keep train-only students and stop fine-tuning work.
+Status: slots 1 (`lstm128_kd12`, 04MXABKE) and 2 (`lstm128_kd12_ftall`, 0FP0VOYU) submitted 00:05-00:06 UTC,
+scoring together (~35 min each alone). Rank before: 369/5504.
 Three scheduled tasks ("Connectome submissions", 00:05, 00:50 and 01:40 UTC daily) wake this thread to log
 scores and submit the next planned singles; each run follows the same steps, so a missed run is picked up.
 
