@@ -101,6 +101,12 @@ class SeqModel(nn.Module):
         for _ in range(cfg.layers):
             self.rnns.append(rnn_cls(width, cfg.hidden, batch_first=True))
             width = cfg.hidden
+        # event-clocked branch: a GRU over the first layer's outputs that steps only on i0 price events
+        # (rows where any of columns 0-21 changes) and holds its state in between; the head sees both clocks
+        ev_h = int(cfg.extra.get("event_rnn", 0))
+        if ev_h:
+            self.ev_rnn = nn.GRU(cfg.hidden, ev_h, batch_first=True)
+            width += ev_h
         if cfg.head_hidden:
             self.head1 = nn.Linear(width, cfg.head_hidden)
             self.head2 = nn.Linear(cfg.head_hidden, 2)
@@ -163,10 +169,12 @@ class SeqModel(nn.Module):
     # ---- forward over a chunk ---------------------------------------------------
     def forward(self, x: torch.Tensor, state=None):
         """x: (B, T, 112). state = (feature state, [rnn states]) or None at sequence start."""
+        n_states = len(self.rnns) + int(hasattr(self, "ev_rnn"))
         if state is None:
-            fstate, hs = self.init_feat_state(x[:, 0]), [None] * len(self.rnns)
+            fstate, hs = self.init_feat_state(x[:, 0]), [None] * n_states
         else:
             fstate, hs = state
+        x_prev = fstate[0]
         f, fstate = self.features(x, fstate)
         u = (f - self.feat_mean) / self.feat_std
         drop = float(self.cfg.extra.get("dropout", 0.0)) if self.training else 0.0
@@ -175,18 +183,52 @@ class SeqModel(nn.Module):
             if hasattr(self, "inp2"):
                 u = act(self.cfg.in_act, self.inp2(u))
         new_hs = []
+        first = None
         for rnn, h in zip(self.rnns, hs):
             if drop:
                 u = F.dropout(u, drop, True)
             out, h = rnn(u, h)
             u = out + u if (self.cfg.residual and out.shape[-1] == u.shape[-1]) else out
             new_hs.append(h)
+            first = out if first is None else first
+        if hasattr(self, "ev_rnn"):
+            prev = torch.cat([x_prev.unsqueeze(1), x[:, :-1]], dim=1)
+            ev = (x[..., :22] != prev[..., :22]).any(-1)
+            he, h_ev = event_scan(self.ev_rnn, first, ev, hs[-1])
+            new_hs.append(h_ev)
+            u = torch.cat([u, he], -1)
         if self.cfg.head_hidden:
             y = self.head2(act(self.cfg.head_act, self.head1(u)))
         else:
             y = self.head(u)
         self.aux_out = self.aux_head(u) if (self.training and hasattr(self, "aux_head")) else None
         return y * self.cfg.out_scale, (fstate, new_hs)
+
+
+def event_scan(rnn: nn.GRU, inp: torch.Tensor, ev: torch.Tensor, h0):
+    """Run rnn only over rows where ev is true, holding its output in between.
+
+    inp (B, T, D), ev (B, T) bool, h0 (1, B, H) or None. Returns per-row outputs (B, T, H), where row t
+    carries the state after the last event at or before t (h0 before the first one), and the final state.
+    """
+    B, T, _ = inp.shape
+    H = rnn.hidden_size
+    if h0 is None:
+        h0 = inp.new_zeros(1, B, H)
+    n = ev.sum(1)
+    if int(n.max()) == 0:
+        return h0[0].unsqueeze(1).expand(B, T, H), h0
+    t = torch.arange(T, device=inp.device)
+    key = torch.where(ev, t, t + T)                         # event rows first, in time order
+    idx = key.argsort(1)[:, :int(n.max())]
+    packed_in = inp.gather(1, idx.unsqueeze(-1).expand(-1, -1, inp.shape[-1]))
+    lengths = n.clamp(min=1).cpu()
+    out, hn = rnn(nn.utils.rnn.pack_padded_sequence(packed_in, lengths, batch_first=True, enforce_sorted=False), h0)
+    out, _ = nn.utils.rnn.pad_packed_sequence(out, batch_first=True, total_length=idx.shape[1])
+    hn = torch.where((n > 0).view(1, B, 1), hn, h0)
+    k = ev.long().cumsum(1)                                 # events seen so far, per row
+    held = out.gather(1, (k - 1).clamp(min=0).unsqueeze(-1).expand(-1, -1, H))
+    return torch.where((k > 0).unsqueeze(-1), held, h0[0].unsqueeze(1)), hn
 
 
 def ema_scan(x: torch.Tensor, ema0: torch.Tensor, alphas: torch.Tensor) -> torch.Tensor:

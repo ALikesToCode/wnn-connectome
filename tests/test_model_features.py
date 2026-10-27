@@ -38,3 +38,34 @@ def test_event_age_and_anchor_values():
     assert torch.allclose(torch.expm1(log_age[:, 0]), torch.tensor([1., 2., 0., 0., 1.]))
     anchor = f[0, :, -112]                # column 0 minus its expanding mean
     torch.testing.assert_close(anchor, torch.tensor([0., 0., 1 - 1 / 3, -1 / 4, -1 / 5]))
+
+
+def test_event_scan_matches_stepwise_reference():
+    from connectome.model import event_scan
+    torch.manual_seed(0)
+    rnn = torch.nn.GRU(5, 4, batch_first=True)
+    inp = torch.randn(3, 40, 5)
+    ev = torch.rand(3, 40) < 0.3
+    ev[2] = False                                     # one sequence with no events in the chunk
+    h0 = torch.randn(1, 3, 4)
+    out, hn = event_scan(rnn, inp, ev, h0)
+    for b in range(3):
+        h = h0[:, b:b + 1]
+        for t in range(40):
+            if ev[b, t]:
+                _, h = rnn(inp[b:b + 1, t:t + 1], h)
+            torch.testing.assert_close(out[b, t], h[0, 0], rtol=1e-5, atol=1e-6)
+        torch.testing.assert_close(hn[:, b], h[:, 0], rtol=1e-5, atol=1e-6)
+
+
+def test_event_rnn_model_chunked_equals_full():
+    torch.manual_seed(0)
+    m = SeqModel(ModelConfig(hidden=16, d_in=16, extra={"event_rnn": 8})).eval()
+    x = _seq(b=2, t=300)
+    with torch.no_grad():
+        full, _ = m(x)
+        st, parts = None, []
+        for s in range(0, 300, 64):
+            y, st = m(x[:, s:s + 64], st)
+            parts.append(y)
+    torch.testing.assert_close(torch.cat(parts, 1), full, rtol=1e-4, atol=1e-5)

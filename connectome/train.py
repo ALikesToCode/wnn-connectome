@@ -129,6 +129,7 @@ def main():
     ap.add_argument("--ema", default="", help="comma-separated EMA alphas, e.g. 0.1,0.01")
     ap.add_argument("--events", action="store_true", help="per-group change flags, log age since change, change rates")
     ap.add_argument("--anchor", action="store_true", help="add x minus its expanding within-sequence mean")
+    ap.add_argument("--event-rnn", type=int, default=0, help="hidden size of a GRU branch stepped only on i0 price events")
     ap.add_argument("--in-mlp", type=int, default=0, help="hidden width of a 2-layer input encoder (0 = one Linear)")
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--batch", type=int, default=128)
@@ -190,7 +191,8 @@ def main():
         d_in=args.d_in, in_act=args.in_act, rnn=args.rnn, hidden=args.hidden,
         layers=args.layers, residual=args.residual, head_hidden=args.head_hidden,
         extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
-                                 ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp)) if v},
+                                 ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
+                                 ("event_rnn", args.event_rnn)) if v},
     )
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
