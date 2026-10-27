@@ -312,6 +312,14 @@ completed six-epoch result. GPU was fully busy but sampled at ~442 MHz / 48 W wi
 AC online and the system already in performance mode; throughput is slower than the earlier runs.
 No shared machine power/clock settings were changed.
 
+First quiet-monitor expiry: both workers are healthy and still progressing, with two complete epochs
+of each long initial run; no six-epoch student result yet. The 192-wide student is substantially slower
+than 128, so do not infer all queued student runtimes from it. A bounded, concurrent-load precision
+probe (batch 16, chunk 1000, two repeats) measured FP32 / BF16 seconds per forward/backward/AdamW chunk:
+128 width 0.0766 / 0.1318; 192 width 0.4564 / 0.6655. BF16 was slower here; keep the preregistered FP32
+student trials unchanged rather than confounding them with a precision switch. The watcher now also
+emits progress every two completed epochs, while preserving final-result and failure reporting.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
