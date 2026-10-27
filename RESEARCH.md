@@ -4,6 +4,46 @@ Checked 2026-10-27. Local measurements are in [NOTES.md](NOTES.md). Public write
 competitions are useful hypotheses, not evidence that the same gain transfers here. Do not consult
 other Alpha Connectome participants' unpublished solutions or upload this project's code/data.
 
+## Deep research round (2026-10-27): four independent sources, synthesis and status
+
+Sources: ChatGPT Deep Research (prompt contained only the public problem description and generic
+questions) and three research agents (privileged distillation; finished competitions; anonymized
+structure and label-free shift). Full cited reports are local-only, git-ignored:
+runs/research/{chatgpt_deep_research,privileged_kd,competitions,shift_structure}.md.
+
+Consensus: the remaining causal-student gains are refinements, each estimated at +0.0005-0.001 B with
+low odds of clearing the +0.002 gate. Our lookahead sweep (LA8 0.6792, LA16 0.6809, LA32 0.6808, LA64
+0.6793) has the rise-then-fall shape that [Yang et al. 2022](https://arxiv.org/abs/2209.08754) prove for
+privileged-feature distillation: too informative a teacher produces targets that are noisy from the
+student's side. Changing the scalar target (horizon, blends, ensembles, moments, histograms) looks
+exhausted; what remains is more teacher-consistent samples, more supervision per row, or shared
+representation. Ranked untested ideas, with the strongest evidence each source found:
+1. Hidden-feature distillation through training-only nodes, with a lookahead curriculum
+   ([PKD for online action detection](https://arxiv.org/abs/2011.09158): direct full-teacher KD 62.72 vs
+   61.65 baseline; auxiliary nodes + curriculum 64.45, teacher 66.91;
+   [streaming ASR via auxiliary non-streaming layer](https://arxiv.org/abs/2308.16415): 12.8 -> 10.7 WER
+   while plain output KD worsened to 13.3). Our output KD already works (+0.0058 over labels), so
+   expect much smaller increments than these papers.
+2. Consistent teaching ([Beyer et al. 2022](https://arxiv.org/abs/2106.05237)): run the frozen LA16
+   teacher online so augmented inputs (event thinning, jitter, sequence mixup) get recomputed targets,
+   with a long schedule. Earlier density augmentation used fixed labels that became inconsistent.
+3. Shared-weight dual-mode training ([dual-mode ASR](https://arxiv.org/abs/2010.06030): streaming
+   test-other 10.0 -> 8.5 WER) with a zero-future control, since
+   [Provodin et al. 2024](https://arxiv.org/abs/2408.14319) attribute TRAM-style gains to architecture.
+4. Separate smoothed-target experts fused and distilled ([Jane Street 8th](https://github.com/evgeniavolkova/kagglejanestreet/blob/master/solution.md):
+   +0.0011 CV, conditional on online learning).
+5. Late-checkpoint weight averaging and weight-correct mixup ([Predictorium 43rd](https://github.com/londrwus/solution_wunderfund):
+   +0.005-0.010 and +0.003, weak evidence). Our weight EMA 0.999 gave no final-epoch gain.
+6. Label-free backcasting adaptation ([SAF](https://arxiv.org/abs/2202.02403): G-Research crypto MSE
+   -3.8% for LSTM); the best direct finance evidence for test-time adaptation, but costly on one CPU.
+Tested locally the same day and negative (NOTES.md): per-sequence reliability scaling, causal prediction
+smoothing, instrument-swap augmentation, static sequence-summary level features, A-selected ensembling
+beyond +0.0021. Not supported by the sources: DANN (no IC gain in AdaRNN's finance comparison), TENT /
+BN-statistics refresh, teacher-assistant chains (ours is an information gap, not a capacity gap),
+student-friendly teacher regularization (reduces to target blending for MSE, already tested).
+Largest transferable competition gains came from representing common market state and better
+supervised problems (Ubiquant 1st, contemporaneous cross-sectional means +0.013 CV), not new cells.
+
 ## Privileged teachers: the strongest new local result
 
 A teacher can use future training inputs without requiring future inputs in the submitted student.

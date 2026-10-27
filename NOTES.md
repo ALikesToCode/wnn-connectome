@@ -668,7 +668,8 @@ Public leaderboard 2026-10-27 ~18:30 UTC: 1st 0.67434, 10th 0.67106, 50th 0.6661
   credits not training the final model on train + valid. SWA "helped a bit" for a 74th place.
 - Wunder RNN Challenge (2025, next-state R^2): GRU ensembles matched the top; a 7th-place entry used an
   attention + LSTM + TCN hybrid (GALAM). insuperabilehart won it (now 9th here, 0.67106).
-- Jane Street Real-Time Market Data Forecasting (2024-25) winner: GRU-based axial transformer, global
+- Jane Street Real-Time Market Data Forecasting (2024-25) second place (Patrick Yam; the winner was ms
+  capital, corrected 2026-10-27): GRU-based axial transformer, global
   normalization, multitask auxiliary targets, loss = metric, fixed-epoch seed averaging, online learning
   (not available here: no labels at test time).
 - LOBCAST benchmark (Prata et al. 2024): 15 deep LOB models all drop sharply on new periods; robustness to
