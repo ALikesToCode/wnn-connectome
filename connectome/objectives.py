@@ -19,6 +19,15 @@ def gaussian_histogram(target, bins, sigma):
     return probs
 
 
+def histogram_mean(logits):
+    """Expectation of bin midpoints, for probing the trained distributional head."""
+    bins = logits.shape[-1]
+    if bins < 2:
+        raise ValueError("need at least two bins")
+    centers = -2 + (torch.arange(bins, device=logits.device, dtype=torch.float32) + 0.5) * (4 / bins)
+    return logits.float().softmax(-1) @ centers
+
+
 def weighted_histogram_loss(logits, y, row_w=None, target=None, sigma=0.1):
     """Auxiliary HL-Gauss cross entropy, with the same true-label and row weights as MSE."""
     probs = gaussian_histogram(y if target is None else target, logits.shape[-1], sigma)
