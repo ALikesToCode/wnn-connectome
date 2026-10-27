@@ -22,6 +22,7 @@ score (0.617052) exactly.
 | 2026-10-27 | lstm128_kd12_ftall (lstm128_kd12 fine-tuned on all valid) | 0.69677* | 0.69029* | **0.66004** | 35m32s |
 | 2026-10-27 | gru128_kd12fin_y_ft (train T12 + all valid labels, then valid fine-tune) | 0.71178* | 0.70603* | 0.65858 | 24m22s |
 | 2026-10-27 | gru128_kd12fin_y_s1_ft (seed replicate of the row above) | | | 0.65972 | 24m11s |
+| 2026-10-27 | lstm128_kd12fin_y_ft (LSTM version of gru128_kd12fin_y_ft) | | | 0.65826 | 33m51s |
 
 Takeaways:
 - Row weighting by P(is_scored) moved the leaderboard 3.5x more than validation
@@ -143,6 +144,35 @@ Takeaways:
   under-trained vs the causal P3 (0.947); not a test of the idea. Parked: mask quality moved B by -0.0003 to
   +0.0018 before.
 
+- Feature round 1 (2026-10-27, baseline protocol, B 0.67511): event features (per-group change flags, log age
+  since the last change, change-rate EMAs) B 0.67458; deviation from the expanding per-sequence mean 0.67347.
+  The GRU already recovers event timing and sequence level from the raw inputs.
+- Throughput: until 6109681 a 4-epoch run took ~28 min, with the GPU idle ~80% of it. Numpy scoring ran
+  ~5 min per epoch and each worker held 14 GB of pinned RAM, with the machine stalled on memory ~50% of the
+  time. GPU scoring and recycled pinned buffers bring a run to ~8 min.
+- Feature round 2 (B, baseline 0.67511): per-group cross-sectional mean/sd/min/max 0.67675 (+0.0016, best
+  feature result so far), two-layer input MLP 0.67580, running price extremes 0.67579, event-anchored deltas
+  0.67530, events + anchor + MLP 0.67526, log volatility EMAs 0.67409, event-clocked GRU on the first layer's
+  outputs 0.67102. Train-vs-valid sequence reweighting (SW1, AUC 0.979): full weights collapse (0.57717),
+  square-root weights peak at 0.67251 after 2 epochs then fall (0.66670). None passes the +0.002 gate.
+- Conditional readout (Codex gpt-6-astra proposal, connectome/readout.py, scripts/readout_head.py): a ridge
+  correction p + C . phi(p, g(x)) of a frozen model's output, where g holds 64 summaries of the current row
+  (bid/ask volume shares, concentration and mean level; sign-aligned price shape) and phi includes p * g. The
+  recurrent head is linear in its state and cannot form these products. Fit on half A residuals of
+  lstm128_kd12, scored on all B rows: base 0.67771 -> 0.67958 (+0.00187, 95% sequence bootstrap
+  [+0.00096, +0.00329]); the same head on the A-fine-tuned LSTM 0.67910 -> 0.68064 (+0.00154) and GRU
+  0.67941 -> 0.68092 (+0.00151). It adds on top of valid fine-tuning. CPU engine and export support it
+  (`connectome.export --readout`).
+  GRU base gru128_kd12: 0.67796 -> 0.67985 (+0.00189); on the A-fine-tuned GRU +0.00161. Cost +1.6 us/row
+  (LSTM, 21.5 -> 23.1 locally) and +1.1 us/row (GRU).
+  It is period calibration, not missing capacity: fit on the 400 train-holdout sequences (P3 >= 0.5 as the
+  scored-row proxy) it scores B -0.00027 [-0.00139, +0.00037]. Training it jointly during the valid
+  fine-tune (from the ridge fit, lr 3e-4) is worse than fitting it after: LSTM B 0.68026 and GRU 0.68059
+  vs 0.68064 / 0.68101 post hoc; a frozen ridge head with the backbone adapting around it, 0.68019.
+- Baseline seed replicate gru128_rw1P3_s1: 0.67582 (vs 0.67511): seed noise ~0.0007 at the base stage.
+  Further runs: all engineered features 0.67527, MLP head with 128 hidden units (hh) 0.67467, held noise 0.67439, group drop
+  0.67513. Three fine-tune seeds from one base 0.67938 / 0.67993 / 0.67950; their average 0.67966.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
@@ -163,6 +193,22 @@ Takeaways:
 - Implications for us: period shift is the main lever (train vs valid sequences separate with AUC 0.979 on
   per-sequence summaries, scripts/period_weights.py); final models must train on train + valid; seed soups
   of fine-tunes from one base cost nothing at inference (tools/soup.py).
+
+## Submission plan, 2026-10-28 UTC
+
+Singles only, at most two scoring at once. All three candidates are packed in submissions/<name>.zip with
+the readout head inside and pass tools/parity.py (max diff 8.4e-4 vs torch + head).
+1. `lstm128_kd12_ftall_ro`: today's best model (lstm128_kd12_ftall, 0.66004) plus the conditional readout
+   fit on all valid (lstm128_kd12 residuals). Same backbone, so slot 1 - 0.66004 is the head's leaderboard
+   effect. Local evidence: +0.0015 on B for A-fine-tuned models. Prediction 0.6615-0.6640. ~38 min.
+2. `lstm128_kd12_ftall_e8_ro` (same time as slot 1): 8-epoch all-valid fine-tune (lr 2e-4) plus the same
+   head. The A analog scored B 0.68076 (best local). Slot 2 - slot 1 measures stronger adaptation. ~38 min.
+3. `gru128_kd12_ftall_ro`: GRU fine-tuned on all valid plus its own head (gru128_kd12 residuals). ~27 min.
+Decision rule once slots 1-2 score:
+- slot 1 >= 0.6610: the head transfers; submit slot 3. Then keep the head on every future submission.
+- slot 1 < 0.6610: it does not transfer; skip slot 3 and submit nothing more today.
+- slot 2 >= slot 1 + 0.001: stronger valid adaptation transfers; next day try 12-16 epoch fine-tunes.
+Slots 4-5: only for a candidate added to this list with local evidence.
 
 ## Submission plan, 2026-10-27 UTC
 
