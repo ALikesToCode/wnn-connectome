@@ -87,7 +87,7 @@ class _Array:
 
 class Split:
     def __init__(self, name: str, p_name: str = "P", t_name: str | None = None):
-        d = ROOT / name
+        d = self.dir = ROOT / name
         self.Xa, self.Ya, self.Ma = _Array(d / "X.npy", drop_cache=True), _Array(d / "Y.npy"), _Array(d / "M.npy")
         self.X, self.Y, self.M = self.Xa.mm, self.Ya.mm, self.Ma.mm
         self.seq_ix = np.load(d / "seq_ix.npy")
@@ -96,6 +96,13 @@ class Split:
         self.Pa = _Array(d / f"{p_name}.npy") if (d / f"{p_name}.npy").exists() else None
         # optional teacher predictions (n_seq, T, 2) for distillation, from scripts/teacher_preds.py
         self.Ta = _Array(d / f"{t_name}.npy") if t_name else None
+        self._teachers = {t_name: self.Ta} if t_name else {}
+
+    def set_teacher(self, t_name: str):
+        """Read later batches' teacher predictions from <t_name>.npy (a curriculum); each file opens once."""
+        if t_name not in self._teachers:
+            self._teachers[t_name] = _Array(self.dir / f"{t_name}.npy")
+        self.Ta = self._teachers[t_name]
 
     def batch(self, idx: np.ndarray, pin: bool = False, with_p: bool = False, with_t: bool = False,
               reuse: bool = False):
