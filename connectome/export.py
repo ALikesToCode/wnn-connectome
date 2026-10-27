@@ -41,6 +41,8 @@ class PredictionModel(_Base):
 
 
 def _validate(cfg, state):
+    if cfg.rnn == "mingru":
+        raise ValueError("mingru is unsupported by the CPU runtime; an exact NumPy/Numba recurrence is not implemented")
     if (
         cfg.rnn not in ("gru", "lstm")
         or cfg.in_act not in ACTIVATIONS

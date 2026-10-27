@@ -8,7 +8,8 @@ Per step t, with x_t the 112 raw features:
     y_t = head(h^L_t)                                       (linear, MLP, or histogram expectation)
 
 The first row of a sequence has x_{t-1} = x_t (diff 0) and ema = x_t. ema_a(x)_t =
-ema_{t-1} + a (x_t - ema_{t-1}). RNN cells follow torch.nn.GRU / torch.nn.LSTM exactly.
+ema_{t-1} + a (x_t - ema_{t-1}). GRU/LSTM cells follow torch.nn exactly;
+opt-in minGRU blocks use a positive diagonal recurrence (see min_gru.py).
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from connectome.book import BookEncoder
+from connectome.min_gru import MinGRU, validate_min_gru_tau
 from connectome.objectives import histogram_mean
 
 N_FEATURES = 112
@@ -40,7 +42,7 @@ class ModelConfig:
     ema_alphas: tuple[float, ...] = ()
     d_in: int = 128
     in_act: str = "silu"          # none | relu | silu | tanh
-    rnn: str = "gru"              # gru | lstm
+    rnn: str = "gru"              # gru | lstm | mingru
     hidden: int = 128
     layers: int = 2
     residual: bool = False
@@ -48,6 +50,9 @@ class ModelConfig:
     head_act: str = "silu"
     out_scale: float = 1.0        # multiplies the head output (kept fixed, not learned)
     extra: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        validate_min_gru_tau(self.rnn, self.extra.get("min_gru_tau_max", 0))
 
     @property
     def n_feat(self) -> int:
@@ -121,7 +126,10 @@ class SeqModel(nn.Module):
         rnn_cls = nn.GRU if cfg.rnn == "gru" else nn.LSTM
         self.rnns = nn.ModuleList()
         for _ in range(cfg.layers):
-            self.rnns.append(rnn_cls(width, cfg.hidden, batch_first=True))
+            if cfg.rnn == "mingru":
+                self.rnns.append(MinGRU(width, cfg.hidden, tau_max=cfg.extra.get("min_gru_tau_max", 0)))
+            else:
+                self.rnns.append(rnn_cls(width, cfg.hidden, batch_first=True))
             width = cfg.hidden
         # event-clocked branch: a GRU over the first layer's outputs that steps only on i0 price events
         # (rows where any of columns 0-21 changes) and holds its state in between; the head sees both clocks

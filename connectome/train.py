@@ -18,6 +18,7 @@ import torch
 
 from connectome.data import ROOT, WARMUP, Prefetcher, Split, T, holdout_split
 from connectome.metric import evaluate
+from connectome.min_gru import validate_min_gru_tau
 from connectome.model import ModelConfig, SeqModel
 from connectome.moments import (
     DISTILL_WEIGHTS,
@@ -135,7 +136,9 @@ def git_sha():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True)
-    ap.add_argument("--rnn", default="gru")
+    ap.add_argument("--rnn", default="gru", choices=("gru", "lstm", "mingru"))
+    ap.add_argument("--min-gru-tau-max", type=float, default=0,
+                    help="mingru only: initial retention times log-spaced from 2 to this value (0 = zero gate bias)")
     ap.add_argument("--hidden", type=int, default=128)
     ap.add_argument("--d-in", type=int, default=128)
     ap.add_argument("--layers", type=int, default=2)
@@ -212,6 +215,7 @@ def main():
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
     try:
+        validate_min_gru_tau(args.rnn, args.min_gru_tau_max)
         validate_distillation(args.distill_weight, args.distill, args.distill_alpha, args.distill_alpha_valid)
     except ValueError as e:
         ap.error(str(e))
@@ -256,7 +260,8 @@ def main():
                                  ("event_rnn", args.event_rnn), ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
                                  ("fe_evd", args.fe_evd), ("fe_ext", args.fe_ext),
                                  ("book_encoder", args.book_encoder), ("hist_bins", args.hist_bins),
-                                 ("hist_readout", args.hist_readout)) if v},
+                                 ("hist_readout", args.hist_readout), ("min_gru_tau_max", args.min_gru_tau_max))
+               if v or (k == "min_gru_tau_max" and args.rnn == "mingru")},
     )
     model = SeqModel(cfg).to(device)
     n_params = sum(p.numel() for p in model.parameters())
