@@ -47,10 +47,11 @@ def weighted_mse(pred, y, row_w=None, target=None):
     return ((w * (pred - tgt) ** 2).sum((0, 1)) / w.sum((0, 1)).clamp_min(1e-6)).mean()
 
 
-def weighted_corr_loss(pred, y):
+def weighted_corr_loss(pred, y, row_w=None):
+    """Negative weighted Pearson over the batch (weights |y|, times row_w (B, T, 1) if given)."""
     yc = y.clamp(-2, 2)
     p = pred.clamp(-2, 2)
-    w = yc.abs()
+    w = yc.abs() if row_w is None else yc.abs() * row_w
     W = w.sum((0, 1)).clamp_min(1e-6)
     my = (w * yc).sum((0, 1)) / W
     mp = (w * p).sum((0, 1)) / W
@@ -162,7 +163,8 @@ def main():
     ap.add_argument("--wd", type=float, default=1e-4)
     ap.add_argument("--warmup-frac", type=float, default=0.03)
     ap.add_argument("--clip", type=float, default=1.0)
-    ap.add_argument("--loss", default="mse", help="mse | corr | mix")
+    ap.add_argument("--loss", default="mse", help="mse | corr | both (mse plus --corr-weight x Pearson loss)")
+    ap.add_argument("--corr-weight", type=float, default=1.0)
     ap.add_argument("--weight-ema", type=float, default=0.0, help="Polyak decay per optimizer step")
     ap.add_argument("--holdout", type=int, default=400)
     ap.add_argument("--train-on-valid", default="", help="add valid sequences to training: all | A | B")
@@ -336,7 +338,10 @@ def main():
                 elif args.loss == "corr":
                     loss = weighted_corr_loss(p, yy)
                 else:
-                    loss = weighted_mse(p, yy) + weighted_corr_loss(p, yy)
+                    # mse as configured (row weights, teacher targets) plus a weighted Pearson term on the labels
+                    rwc = rw[:, s + lo:s + args.chunk, None] if use_p else None
+                    loss = (weighted_mse(p, yy, rwc, tgt_all[:, s + lo:s + args.chunk] if use_t else None)
+                            + args.corr_weight * weighted_corr_loss(p, yy, rwc))
                 if aux_offsets:
                     t_idx = torch.arange(s + lo, s + xc.shape[1], device=device)
                     aux = model.aux_out[:, lo:].float()

@@ -194,6 +194,13 @@ Takeaways:
   +0.081 at H 64, +0.013 at H 256, negative at H 1024. With labels from the 16-row lookahead model (r 0.728
   with the truth), every setting loses (-0.0015 to -0.011): labels cannot be rebuilt fast enough for
   within-sequence correction.
+- Lookahead curve (TCN, past 2047 rows + next L rows, 2 epochs, valid): L 16 0.748, L 64 0.836, L 256 0.932
+  (1 epoch), +-1023 0.990. The target summarizes several hundred rows of future input.
+- Ideas from the 2026-10-27 paper/competition survey, tested: label-free subspace alignment of the head
+  input (SSA, scripts/ssa_probe.py) changes B by <= 0.0001; with a linear head a mean shift only offsets
+  predictions, which global Pearson ignores. Shrinking predictions where 12 models disagree,
+  p / (1 + a var): -0.0013 at a 0.1, worse beyond. Fine-tune loss mse + 0.3 x weighted Pearson: B
+  0.67916 vs 0.67909.
 
 ## Prior art (checked 2026-10-27)
 

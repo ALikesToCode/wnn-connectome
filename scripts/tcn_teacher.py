@@ -135,7 +135,7 @@ def main():
 
     rng = np.random.default_rng(args.seed)
     steps_per_epoch = len(tr_idx) // args.batch
-    total = args.epochs * steps_per_epoch
+    total = max(1, args.epochs * steps_per_epoch)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.wd, betas=(0.9, 0.99))
     warm = max(1, int(0.03 * total))
     sched = torch.optim.lr_scheduler.LambdaLR(
