@@ -654,6 +654,17 @@ so valid comes from separate recordings, consistent with the period classifier. 
 sequences share a confidently linked chain with an A sequence, so A->B fine-tune gains carry limited
 in-recording leakage. Chains give no inference-time gain (sequences are scored cold); they are not used
 for any submitted input. Chain ids: runs/probes/chain_{ids,next}_m2.npy (indices: train then valid).
+
+Valid-period teacher adaptation (scripts/adapt_teacher.py, 2-fold cross-fit on A, 4 epochs lr 3e-4,
+true-mask weights): teacher LA16VA barely improves (A out-of-fold 0.7542 -> 0.7546, B 0.7427 -> 0.7438).
+Students fine-tuned on A from gru128_la16a1_e6 (4 epochs, lr 3e-4, batch 64), B at the final epoch, 3 seeds:
+| teacher | alpha 0.5 | alpha 1.0 |
+|---|---|---|
+| LA16 | 0.68262 / 0.68266 / 0.68263 | 0.68158 / 0.68166 / 0.68154 |
+| LA16VA | 0.68202 / 0.68214 / 0.68207 | 0.68146 / 0.68138 / 0.68139 |
+The adapted teacher is consistently worse (paired -0.00056; seed spread ~0.00004): rejected. Within the
+valid fine-tune, more true-label weight is better (alpha 0.5 beats 1.0 by +0.00105), so lower alphas are
+being checked. Report: runs/teacher_adapt_LA16VA.json; runs/ftA_*.
 Public leaderboard 2026-10-27 ~18:30 UTC: 1st 0.67434, 10th 0.67106, 50th 0.66617; ours 0.66004 (217/5526).
 
 ## Prior art (checked 2026-10-27)
