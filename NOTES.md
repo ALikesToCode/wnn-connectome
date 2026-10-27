@@ -437,7 +437,7 @@ teacher WP and useful magnitude prediction did not translate to a qualifying cau
 Protocol/state: runs/moment_round.json; final report: runs/probes/moment_students_final.json.
 No live moment-training tasks remain. Best validated calibrated B stays 0.68417; no submission-plan change.
 
-Architecture/flow round, **OFI did not qualify; both minGRU variants dispatched**:
+Architecture/flow round, **complete; nothing qualified** (OFI and both minGRU variants below the gate):
 1. `mingru128x4_la16_e6_v1`: four residual pre-normalized minGRU blocks, hidden/input 128, ordinary
    zero gate bias. Removes hidden-to-gate matrix dependence and permits parallel time scans in training.
 2. `mingru128x4_tau512_la16_e6_v1`: same model, with initial channel retention times log-spaced from
@@ -524,6 +524,11 @@ updated within 40 seconds. Each has 4/6 complete epoch records: ordinary-gate B 
 continue under the existing workers. No live score observer remains; on the next thread wake, inspect
 queue exit codes and all six records directly before applying the unchanged gate. Current protocol and
 last-check state are in runs/architecture_round.json. No new minGRU B score has been used for selection.
+
+Final (both END(0) at 17:22 UTC, six epoch records each): ordinary-gate minGRU4 all-valid 0.68781 /
+B 0.68100 (+0.00011 vs reference); tau512 0.68736 / B 0.68033 (-0.00056). Neither reaches 0.68289; not
+promoted, no head/export work. A parameter-matched parallel recurrence lands on the same plateau as GRU,
+LSTM, GRU192, book encoder and OFI inputs, so the plateau is not a recurrent-cell limitation.
 References: https://arxiv.org/html/1011.6402v3 and https://arxiv.org/html/1907.06230v2.
 Those studies relate flow to contemporaneous price changes, not this competition's future anonymized
 targets. Strictly increasing within-column price transforms preserve comparisons, but clipping can hide
@@ -590,6 +595,16 @@ spans any linear unmixing, so exact recovery would matter only for per-level NON
 possible route is lattice/ICA unmixing of discrete price diffs. This is unproven and deprioritized
 until the diversity/anatomy probe below shows where remaining error lives. The old note "price columns
 take ~10 distinct values per sequence" is too narrow: counts vary from ~17 to ~1,600 per sequence.
+
+### Target timescale and horizon (2026-10-27, CPU, train scored rows)
+
+- Targets change in short runs (rows between changes: median 2, mean 7.5, p90 11) but are smooth:
+  autocorrelation 0.971 / 0.836 / 0.577 / 0.249 / 0.047 / -0.04 at lags 1 / 16 / 64 / 256 / 1024 / 4096.
+- Between-sequence share of target variance is small (unweighted 0.052 / 0.04); sequence-mean levels of
+  t0 and t1 correlate only -0.142 although the rows correlate -0.80. Means -0.28 each, skew +0.32 / +0.36.
+- Per-sequence half-life: median 83 rows (CV 1.24) or 6.5 instrument-0 events (CV 1.79). Row half-life
+  falls with event density (corr of logs -0.654) while event half-life rises slightly (+0.168). The
+  horizon is fixed neither in rows nor in i0 book events, so a pure event clock is not obviously right.
 
 ## Prior art (checked 2026-10-27)
 

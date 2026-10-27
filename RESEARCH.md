@@ -129,7 +129,10 @@ All student trials use six epochs and the same train-only protocol. Promote a fi
 before spending on calibration/export. Teacher-only future-context scores are not student gains. The
 aspirational target is 0.70 B, but the trial setup is not a promise of achieving it.
 
-## Parallel recurrent memory and ordinal flow: minGRU trials running
+## Parallel recurrent memory and ordinal flow: completed without promotion
+
+Outcome: minGRU4 B 0.68100 (ordinary gates) and 0.68033 (2-512 retention init) against reference
+0.68089 and gate 0.68289. OFI 0.68146. The cell and memory-initialization changes do not move the plateau.
 
 - [Were RNNs All We Needed?, v3](https://arxiv.org/html/2410.01201v3), Appendix B, gives a minimal
   recurrence h=(1-z)*h_prev+z*g(Vx), where z depends on current input rather than previous hidden state.
