@@ -1,0 +1,117 @@
+# Research directions and evidence
+
+Checked 2026-10-27. Local measurements are in [NOTES.md](NOTES.md). Public write-ups from other
+competitions are useful hypotheses, not evidence that the same gain transfers here. Do not consult
+other Alpha Connectome participants' unpublished solutions or upload this project's code/data.
+
+## Privileged teachers: the strongest new local result
+
+A teacher can use future training inputs without requiring future inputs in the submitted student.
+Our causal GRU trained on a limited-lookahead TCN's predictions improves substantially over the same
+GRU trained on labels. Four-epoch LA32 student: all-valid 0.68755, B 0.68080; six-epoch LA16 student:
+0.68797 / 0.68089. Direct-label GRU: 0.68217 / 0.67511. This does not establish a causal ceiling.
+
+Relevant literature:
+- [TRAM: Learning Using Privileged Information](https://arxiv.org/abs/2202.09244): separates privileged
+  training information from inference-time information. Our target distillation is not a reproduction
+  of TRAM's architecture or objective.
+- [Privileged-information study](https://arxiv.org/abs/2303.01806): very predictive privileged information
+  need not produce the best deployable model. Here LA64 is a better teacher than LA32 but a worse student.
+- [Streaming speech with non-streaming teacher supervision](https://arxiv.org/abs/2308.16415): another
+  setting where a deployable causal model benefits from training-only future context.
+
+Follow-up results: six-epoch LA16 seed 1 finishes at all-valid 0.68778 / B 0.68104, close to seed 0's
+0.68797 / 0.68089. Valid-A fine-tuning plus the base's A-fit conditional readout reaches B 0.68417,
+versus 0.68101 for the previous T12 GRU pipeline. LA32 teacher during fine-tuning also beats T12 in the
+controlled LA32 comparison. See NOTES.md for conditional bootstrap intervals and evaluation caveats.
+
+Next discriminating tests:
+1. Measure public transfer separately for a train-only student and the full calibrated pipeline.
+2. Average nearby-horizon teacher targets or use out-of-fold teacher predictions to test whether
+   in-sample teacher fitting is responsible for part of the effect.
+3. Replicate the full fine-tune/readout pipeline; only the train-only stage currently has a matched seed.
+4. Submit only the ordinary recurrent student, never the TCN or future-row feature construction.
+
+## Period adaptation and conditional readouts
+
+The train-vs-valid classifier separates sequences with AUC about 0.979. This is evidence of covariate
+shift, not proof of a particular chronology or of the test distribution. Sequence IDs do not provide
+an established ordering in time. B is a random half of valid, not a future period.
+
+- [Jane Street 2024 eighth-place write-up](https://github.com/evgeniavolkova/kagglejanestreet/blob/master/solution.md)
+  motivates delayed-label updates and mixing historical replay into new-period adaptation. Unlike that
+  setting, we do not receive target labels at inference. Recent-period replay is not the same as simply
+  repeating valid sequences in a full historical training run.
+- [DRW 13th-place implementation](https://github.com/justpqa/drw-crypto-market-prediction) motivates diverse
+  historical training windows. A valid test here first requires actual chronology; sorting anonymized
+  sequence IDs is not a substitute.
+- [Predictorium public solution](https://github.com/londrwus/solution_wunderfund) discusses complementary
+  training sets and robust blends. Our one-CPU time limit makes distillation or weight averaging more
+  practical than a large inference ensemble.
+- [Temporal Routing Adaptor, KDD 2021](https://arxiv.org/abs/2106.12950) motivates several small regime heads.
+  A router must use only causal input summaries; the paper's error-based signals may not be available here.
+
+Already tested locally: a stateless conditional ridge readout adds roughly +0.0015 B after valid-A
+fine-tuning. The same feature basis fit on train holdout does not help, so it looks like period
+calibration rather than a demonstrated general representation improvement. It must be retested on the
+lookahead-distilled students rather than assuming its gains add. Joint training was worse than the
+frozen post-hoc readout. Historical replay at one previously tested ratio was also worse.
+
+## Delayed-label proxies: promising oracle, unsuccessful reconstruction
+
+- [TAFAS, AAAI 2025](https://doi.org/10.1609/aaai.v39i17.33965) and
+  [DynaTTA](https://openreview.net/pdf/ffb1f549a5bd198c6e20071241d29260bbbf997a.pdf) use partial observations
+  or delayed labels for test-time adaptation. These are not automatically available for our target.
+- [Optiver first-place write-up](https://www.kaggle.com/competitions/optiver-trading-at-the-close/writeups/hyd-1st-place-solution)
+  is another example where forecasting and new information arriving during inference interact.
+- [Predictorium reconstruction example](https://github.com/msrishav-28/wunder-fund-LOB-fairy-predictorium)
+  motivates testing whether past labels can be approximated from newly observed inputs.
+
+Our true delayed-label oracle has substantial gains at delay 16 or 64, but using the tested LA16
+reconstructor makes every correction in the tested grid worse. True labels are a diagnostic only;
+never put them or current/future validation targets into submitted inference. This failure rejects
+that reconstructor and grid, not all possible online adaptation.
+
+## Representation changes still worth discriminating
+
+- [Deep Order Flow Imbalance, Kolm, Turiel and Westray](https://doi.org/10.1111/mafi.12413): motivates
+  order-flow representations rather than arbitrary backbone depth. Here each column was transformed
+  separately, so physical price/volume relationships are not recovered. Test approximate signed
+  event/volume interactions against the raw-feature baseline; do not claim they are exact OFI.
+- [DAIN](https://arxiv.org/abs/1902.07892) and
+  [BiN](https://doi.org/10.1109/icpr48806.2021.9412547): adaptive normalization. Published LOB classification
+  results are not evidence for gains on this anonymized weighted-regression task. Simple recomputed input
+  statistics already failed locally; any new normalization must preserve causal prefix equivalence.
+- [HL-Gauss](https://arxiv.org/abs/2403.03950) and
+  [histogram-loss regression](https://arxiv.org/abs/2402.13425): alternative target/loss representations.
+  Untested here; finance-specific evidence is missing. A student with a richer training-only output
+  head could still be compressed to two runtime outputs.
+- [DRW winning solution](https://www.kaggle.com/competitions/drw-crypto-market-prediction/writeups/drw-solution-1st)
+  and [Ubiquant third-place write-up](https://www.kaggle.com/competitions/ubiquant-market-prediction/writeups/hyd-3rd-place-solution-5-seeds-ensemble-transforme)
+  motivate metric-aware losses. Our corrected weighted MSE + Pearson fine-tune was neutral; this is not
+  a reason to spend another broad hyperparameter sweep on that exact setup.
+
+## Lower-priority ideas and negative evidence
+
+- [SSA, ICLR 2025](https://arxiv.org/abs/2410.03263): our closed-form subspace-alignment probe changed B by
+  at most about 0.0001. It is not the exact published method. Whole-B feature statistics are transductive
+  diagnostics, not causal per-sequence inference. Constant shifts of a linear readout are mostly invisible
+  to Pearson unless clipping changes.
+- [Temporal weight extrapolation](https://doi.org/10.18653/v1/2024.acl-long.141) and
+  [counterevidence](https://arxiv.org/abs/2509.23487): a cheap experiment once fine-tunes are stable. B cannot
+  validate a claim about chronological extrapolation because A and B share a period.
+- [Numerai neutralization diagnostics](https://forum.numer.ai/t/model-diagnostics-feature-exposure/899):
+  improved stability need not improve mean correlation; not an obvious fit for this leaderboard metric.
+- [LOBCAST](https://arxiv.org/abs/2308.01915), [TLOB](https://arxiv.org/abs/2502.15757), and
+  [Wild-Time](https://arxiv.org/abs/2211.14238): complex architectures and generic domain generalization
+  are not reliable substitutes for measuring distribution-shift robustness. This is a prioritization
+  argument, not proof that better architecture is impossible.
+
+## Evaluation discipline
+
+All reported B gains are from a repeatedly used research holdout. Paired sequence-bootstrap intervals
+condition on the selected model and omit model-selection uncertainty. Five train-only public scores
+suggested a roughly 0.028 all-valid-to-public offset; that is descriptive, not a fixed conversion or a
+guarantee that local 0.70 wins. Production fits using all valid labels have in-sample valid scores and
+must never be presented as held-out improvements. Keep at least one clean train-only submission to
+measure whether the new distillation mechanism transfers independently of calibration.

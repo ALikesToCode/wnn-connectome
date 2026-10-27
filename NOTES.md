@@ -64,8 +64,8 @@ Takeaways:
 - About 19% of target variance on scored rows is between sequences; the model gets those levels
   right (r 0.87-0.89) but reaches only r 0.63 within sequences.
 - Predictions do not lag targets: corr(y_t, p_t+L) peaks at L=0.
-- Capacity is not the bottleneck: lstm256_do1 (hidden 256, dropout 0.1, lr 1e-3) B 0.67572 vs
-  0.67506-0.67540 for LSTM128.
+- Tested capacity increase did not help: lstm256_do1 (hidden 256, dropout 0.1, lr 1e-3) B 0.67572 vs
+  0.67506-0.67540 for LSTM128. This does not rule out other representations or architectures.
 - No gain from: auxiliary heads predicting targets at other offsets (B 0.67512 / 0.67542),
   gamma 0.5 (0.67356), slow-EMA input features (worse), valid half A repeated twice (0.67585).
 - Half-B pairs (0.5/0.5): gru128_vAtm + lstm128_rw1Pf 0.67862, gru128_rw1P3 + lstm128_rw1Pf 0.67814,
@@ -83,8 +83,8 @@ Takeaways:
   score fell too (0.4509 -> 0.4308).
 - Fine-tuning a train-only model on valid half A (true-mask weights, batch 64, 3 epochs) lifts B:
   gru128_rw1P3 0.67511 -> 0.67728 at lr 3e-4 (0.67692 after one epoch), 0.67700 at lr 1e-4. Larger than
-  adding half A to the training mix (+0.0008). Halves A and B come from the same period as each other,
-  so this is an upper bound for a test set from another period.
+  adding half A to the training mix (+0.0008). Halves A and B come from the same period as each other;
+  transfer to another period must be measured separately, rather than assuming this gain will persist.
 
 - Fine-tuning the distilled student lstm128_kd12 (B 0.67771) on valid half A, target 0.5 teacher + 0.5
   true label: B 0.67909 after 3 epochs at lr 3e-4, 0.67938 after 6 (peak 0.67966 at epoch 4), 0.67928 at
@@ -98,7 +98,8 @@ Takeaways:
 - TCN teacher (scripts/tcn_teacher.py: gated dilated causal conv, kernel 3, dilations 1-512, receptive
   field 2047 rows, 1.36M params, 5 epochs on whole sequences, ~28 min): B 0.67436. Its predictions
   correlate 0.977 with gru128_rw1P3, the same as LSTM vs GRU (0.979); T12 + 0.1-0.2 TCN gives B 0.67897
-  (+0.0001). Architectures converge on the same function, so architecture diversity is exhausted.
+  (+0.0001). These tested backbones have little useful prediction diversity; this is not evidence that
+  architecture diversity in general is exhausted.
 - GBDT teacher (Codex, scripts/gbdt_teacher.py, 365 causal features, predictions held between i0 events):
   B 0.58276; best blend with T12 +0.00002. Holding predictions between events alone costs ~0.09.
 - Input stats recomputed on valid half A features (AdaBN-style) do not help: B 0.67367 (mean and std),
@@ -131,7 +132,7 @@ Takeaways:
   the truth but their sd is 12% too small, and per-sequence feature statistics do not explain the residual.
 - Prefix-statistics calibrator (fit y on p + expanding feature means on A, score B): 0.67765 with p only,
   0.67423 with all 146 features. Level de-shrinkage p + c * EMA_slow(p): worse for every c > 0 (T12 B 0.67884
-  -> 0.67844 at c 0.1). The sequence-level headroom is not reachable from causal summaries.
+  -> 0.67844 at c 0.1). These particular causal summaries did not recover the sequence-level headroom.
 - Fine-tune in the reverse direction (lstm128_kd12 on valid B, scored on A): A 0.69283 -> 0.69436 (+0.0015),
   matching A -> B. GRU fine-tune seed repeat: 0.67901 vs 0.67941 (seed noise ~0.0004 for fine-tunes).
 
@@ -180,32 +181,78 @@ Takeaways:
 - Public vs local for the five train-only submissions: public ~ all-valid - 0.028, corr 0.90 (B 0.895).
   Valid subsets ranked by the period classifier (scripts/shift_proxy.py) do not track the public score
   better: 50% most train-like 0.972 but 25% / 10% most train-like 0.893 / 0.887, least train-like 0.78 and
-  below. With 5 points no subset beats plain valid. First place (0.674) ~ all-valid 0.70 for a train-only
-  model; lstm128_kd12 is at 0.685.
-- Ensemble ceiling: greedy weights over 27 train-only models reach all-valid 0.68623 (B 0.67875) vs 0.68526
-  for the best single. Data scaling (GRU baseline protocol, equal steps): 2,500 sequences B 0.66187, 5,000
-  0.67241, ~9,500 0.67511; adding valid's 1,873 would be worth ~+0.001.
-- Non-causal ceiling: a dilated TCN that sees +-1023 rows (scripts/tcn_teacher.py --center) reaches valid
-  0.990 / B 0.990. The targets are almost a deterministic function of the next few hundred rows of input;
-  the causal ~0.68 is the unpredictability of that future. Lookahead 16 rows (--lookahead 16): 0.744 after
-  one epoch. 0.8 is not reachable by any causal model.
+  below. Five retrospectively selected points do not validate a new proxy. Under the rough observed
+  offset, first place (0.674) would correspond to all-valid ~0.70 for a train-only model, but this is not
+  a fixed mapping or a guarantee. The previous lstm128_kd12 was at 0.685.
+- Tested ensemble: greedy weights over 27 train-only models reach all-valid 0.68623 (B 0.67875) vs 0.68526
+  for the previous best single. Data scaling (GRU baseline protocol, equal steps): 2,500 sequences B 0.66187,
+  5,000 0.67241, ~9,500 0.67511. An earlier estimate of ~+0.001 from adding valid's 1,873 sequences was an
+  extrapolation, not a measured gain.
+- Non-causal diagnostic: a dilated TCN that sees +-1023 rows (scripts/tcn_teacher.py --center) reaches valid
+  0.990 / B 0.990. Future inputs contain very strong target information. Lookahead 16 rows (--lookahead 16):
+  0.744 after one epoch. Neither this comparison nor the plateau of the tested causal models establishes a
+  causal upper bound; the earlier claim that 0.8 is impossible for any causal model was unsupported.
 - Delayed-label oracle (scripts/delayed_label_oracle.py, 400 B sequences, base 0.66914): correcting each
   prediction by the decayed mean residual of rows whose TRUE labels are H rows old gives +0.131 at H 16,
   +0.081 at H 64, +0.013 at H 256, negative at H 1024. With labels from the 16-row lookahead model (r 0.728
-  with the truth), every setting loses (-0.0015 to -0.011): labels cannot be rebuilt fast enough for
-  within-sequence correction.
-- Lookahead curve (TCN, past 2047 rows + next L rows, 2 epochs, valid): L 16 0.748, L 64 0.836, L 256 0.932
-  (1 epoch), +-1023 0.990. The target summarizes several hundred rows of future input.
+  with the truth), every tested setting loses (-0.0015 to -0.011). This rejects this reconstructor/correction
+  grid, not every possible causal delayed-label proxy.
+- Lookahead curve (TCN input shifted by L, 2 epochs, valid): L 16 0.748, L 64 0.836, L 256 0.937;
+  the centered +-1023-row model reaches 0.990 after four epochs. More future context is strongly predictive.
 - Lookahead-teacher distillation (learning with privileged information): a TCN that sees the next 16 rows
   (tcn_la16, valid 0.748) writes targets for train (`--write-teacher LA16`); a causal GRU student trained on
   them (baseline protocol, alpha 1.0) reaches valid 0.68717 / B 0.68024, vs 0.68217 / 0.67511 on labels and
   0.68541 / 0.67796 with the causal 12-model teacher T12. Alpha 0.5: 0.68622 / 0.67912. The teacher removes
-  target noise the student cannot predict anyway; the student stays causal. Best train-only model so far.
+  some target variation while retaining predictive structure; this is a working interpretation rather than
+  an established mechanism. The student stays causal.
+- Completed horizon sweep (train-only causal students, alpha 1, 4 epochs unless noted), all-valid / B:
+  GRU LA8 0.68619 / 0.67917; LA16 0.68717 / 0.68024; LA32 0.68755 / 0.68080;
+  LA64 0.68657 / 0.67930; LSTM LA16 0.68668 / 0.67976. Six-epoch GRU LA16 completed all six epochs:
+  0.68797 / 0.68089 (not just the four epochs observed by the early completion checker).
+  LA32's teacher scores 0.78595 / 0.78146; LA8's 0.72160 / 0.71541. Better teacher scores do not imply
+  better students. The initial near-tie of LA32 (4 epochs) and LA16 (6 epochs) motivated the seed and
+  calibration checks below. Best B improves +0.00578 over the direct-label GRU (0.67511), +0.00293 over
+  the T12 GRU student (0.67796). B has been repeatedly used for experiment selection; it is held out from
+  training, not a fresh private test. All calibration fits below keep B out.
 - Ideas from the 2026-10-27 paper/competition survey, tested: label-free subspace alignment of the head
   input (SSA, scripts/ssa_probe.py) changes B by <= 0.0001; with a linear head a mean shift only offsets
   predictions, which global Pearson ignores. Shrinking predictions where 12 models disagree,
   p / (1 + a var): -0.0013 at a 0.1, worse beyond. Fine-tune loss mse + 0.3 x weighted Pearson: B
   0.67916 vs 0.67909.
+
+### Lookahead students with calibration (2026-10-27)
+
+- Fit on valid A only; evaluate B. GRU LA32: base 0.68080, readout alone 0.68306; four-epoch fine-tune
+  with 0.5 LA32 teacher + 0.5 labels 0.68201, then the frozen base readout 0.68348. Using T12 instead
+  during that same fine-tune gives 0.68140 / 0.68285. The privileged teacher helps beyond pretraining.
+- Six-epoch GRU LA16: base 0.68089, readout alone 0.68308; four-epoch LA16/label fine-tune 0.68262,
+  plus frozen base readout **0.68417**. Previous T12 GRU pipeline: 0.68101, so +0.00315. Fine-tune is
+  lr 3e-4, batch 64, warm-up fraction 0.1, true mask plus row floor 0.05, alpha 0.5. Readout fits the
+  train-only base's A residuals, not the fine-tuned model's in-sample residuals. Conditional bootstrap
+  for adding the head after fine-tuning: +0.00155, 95% [+0.00032, +0.00358], without selection correction.
+  Direct paired sequence bootstrap (2,000 resamples): new minus old train-only +0.00293, 95%
+  [+0.00107, +0.00490]; full pipeline +0.00315, 95% [+0.00197, +0.00440]. Both targets improve.
+  These are conditional intervals on the reused research holdout, not selection-adjusted significance.
+  Moments/report: runs/heads/lookahead_pipeline_comparison.{npz,json}.
+- LSTM LA16: base 0.67977, readout 0.68135; same four-epoch adaptation 0.68149, plus head 0.68234.
+  Better than the old LSTM pipeline locally but below the new GRU. It is not selected for these slots.
+- Independent LA32 seed (four epochs): all-valid 0.68701 / B 0.67988, versus seed 0's 0.68755 / 0.68080.
+  Seed variation is still material; this supports the direction, not a precise ranking of nearby horizons.
+  Matched six-epoch LA16 seed 1 also finished successfully: last all-valid 0.68778 / B 0.68104, versus
+  seed 0's 0.68797 / 0.68089. Its best-all-valid checkpoint is epoch 4, B 0.68096; the cited 0.68104 is
+  last, not that checkpoint. Keep the already selected seed-0 production pipeline; do not chase this tiny
+  seed difference. Both six-epoch runs support the train-only improvement, but the full pipeline has one seed.
+- Production GRU LA16 six-epoch base, fine-tuned on ALL valid for four epochs, and a separate all-valid
+  base readout are ready. Scores 0.70270 before / 0.70461 after head are **in-sample**, not private-test
+  evidence. Honest local evidence remains A -> B 0.68417. No future input is used by the exported GRU.
+- Export checks on two full 20k-row sequences, float32 torch references: maximum errors 9.00e-6 (train-only),
+  9.78e-6 (all-valid fine-tune), 9.06e-6 (fine-tune + head). All three PASS parity and unpacked smoke checks
+  (warm-up, reset, deterministic finite float32, no torch). Zip sizes 856,263 / 856,247 / 862,555 bytes.
+  CPU7, 20 sequences: 25.42 / 23.40 / 24.72 us/row under concurrent training. These local CPU projections
+  are not scorer timings; budget roughly 27-33 minutes on the scorer, not the local 15-17-minute estimate.
+- Full suite after the mixed-loss fix and new horizon/causality/distillation tests: **76 passed**, one
+  read-only NumPy warning. Literature links, limits of negative results, and next discriminating tests
+  are consolidated in [RESEARCH.md](RESEARCH.md).
 
 ## Prior art (checked 2026-10-27)
 
@@ -224,27 +271,42 @@ Takeaways:
   (not available here: no labels at test time).
 - LOBCAST benchmark (Prata et al. 2024): 15 deep LOB models all drop sharply on new periods; robustness to
   shift matters more than architecture.
-- Implications for us: period shift is the main lever (train vs valid sequences separate with AUC 0.979 on
-  per-sequence summaries, scripts/period_weights.py); final models must train on train + valid; seed soups
-  of fine-tunes from one base cost nothing at inference (tools/soup.py).
+- Implications for us: period shift deserves explicit tests (train vs valid sequences separate with AUC
+  0.979 on per-sequence summaries, scripts/period_weights.py). Compare train-only and train + valid models
+  rather than assuming the latter must win; seed soups of fine-tunes from one base cost nothing at inference
+  (tools/soup.py). See RESEARCH.md for the extended source list and untried directions.
 
 ## Submission plan, 2026-10-28 UTC
 
-Singles only, at most two scoring at once. All three candidates are packed in submissions/<name>.zip with
-the readout head inside and pass tools/parity.py (max diff 8.4e-4 vs torch + head).
-1. `lstm128_kd12_ftall_ro`: today's best model (lstm128_kd12_ftall, 0.66004) plus the conditional readout
-   fit on all valid (lstm128_kd12 residuals). Same backbone, so slot 1 - 0.66004 is the head's leaderboard
-   effect. Local evidence: +0.0015 on B for A-fine-tuned models. Prediction 0.6615-0.6640. ~38 min.
+Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
+submissions/<name>.zip and parity PASS. Old readout candidates: max error 8.4e-4 against float16 cached
+references. New LA16 candidates: max error 9.8e-6 against float32 references; unpacked smoke PASS; <0.9 MB.
+No lookahead teacher is included in any submission.
+1. `lstm128_kd12_ftall_ro`: today's best public model (lstm128_kd12_ftall, 0.66004) plus the conditional
+   readout fit on all valid (lstm128_kd12 residuals). Same backbone, so slot 1 - 0.66004 measures the head's
+   leaderboard effect. Local evidence: +0.0015 on B for A-fine-tuned models. Hypothesis 0.6615-0.6640. ~38 min.
 2. `lstm128_kd12_ftall_e8_ro` (same time as slot 1): 8-epoch all-valid fine-tune (lr 2e-4) plus the same
-   head. The A analog scored B 0.68076 (best local). Slot 2 - slot 1 measures stronger adaptation. ~38 min.
+   head. A analog: B 0.68076 (previous best LSTM). Slot 2 - slot 1 measures stronger adaptation. ~38 min.
 3. `gru128_kd12_ftall_ro`: GRU fine-tuned on all valid plus its own head (gru128_kd12 residuals). ~27 min.
+   Submit only if slot 1 >= 0.6610. This is the old-GRU control for slot 5.
+4. `gru128_la16e6`: train-only causal GRU distilled from the LA16 teacher for six epochs, NO readout or valid
+   fine-tune. All-valid 0.68797 / B 0.68089. This independently tests whether privileged-teacher distillation
+   transfers, without period calibration. Hypothesis 0.658-0.662 (uncertain); ~27-33 min budget.
+5. `gru128_la16e6_ftall_ro` if slot 1 >= 0.6610; otherwise `gru128_la16e6_ftall` WITHOUT the readout.
+   New student's four-epoch all-valid fine-tune, with optional all-valid base readout. A -> B evidence:
+   0.68262 without / 0.68417 with head, versus old T12 GRU 0.67941 / 0.68101. With-head hypothesis
+   0.663-0.668 is speculative, not a local-to-public conversion. Without-head hypothesis 0.661-0.666.
+   Main comparisons: slot 5 vs slot 4 for calibration, and vs slot 3 for the new pipeline if available.
+   ~27-33 min budget; local 24.72 us/row with head vs 23.40 without, not a scorer measurement.
 Decision rule once slots 1-2 score:
-- slot 1 >= 0.6610: the head transfers; submit slot 3. Then keep the head on every future submission.
-- slot 1 < 0.6610: it does not transfer; skip slot 3 and submit nothing more today.
-- slot 2 >= slot 1 + 0.001: stronger valid adaptation pays on the leaderboard even though B peaks at 8
-  epochs (A fine-tunes, lr 2e-4, with head: 8 ep 0.68076, 12 ep 0.68024, 16 ep 0.67898). Next day probe
-  lstm128_kd12_ftall_e12 (trained, not exported) + head.
-Slots 4-5: only for a candidate added to this list with local evidence.
+- slot 1 >= 0.6610: evidence for head transfer; submit slot 3, then 4-5 as capacity frees.
+- slot 1 < 0.6610: skip slot 3 and the new readout, but still test the independently supported train-only
+  student (slot 4) and its no-head fine-tune (slot 5). This replaces the earlier stop-all rule because the
+  new distillation mechanism has since passed local testing. Skipping slot 3 does not block slots 4-5.
+- slot 2 >= slot 1 + 0.001: stronger valid adaptation merits a later probe, not an assumption of monotonic
+  improvement. A LSTM analog peaks near 8 epochs (with head: 8 ep 0.68076, 12 ep 0.68024, 16 ep 0.67898).
+- Treat ~0.001 public differences as inconclusive given previous seed variation. Do not claim first-place
+  performance from the new model's in-sample all-valid score 0.70461. No submissions remain on October 27.
 
 ## Submission plan, 2026-10-27 UTC
 
@@ -263,8 +325,9 @@ Singles only, at most two scoring at once. All exports pass tools/parity.py (max
      adaptation (more valid weight, LSTM version).
    - otherwise: test period differs from valid; keep train-only students and stop fine-tuning work.
 Outcome (00:56 UTC): slot 1 0.65671 (inside the 0.6555-0.6570 prediction), slot 2 0.66004: +0.00333, above
-the +0.002 threshold. Valid-period fine-tuning transfers to test at ~2.2x its local gain (+0.0015 on B), so
-the test period is close to the valid period. Rank 369 -> 209/5506. Following the rule: slot 4 = seed
+the +0.002 threshold. Valid-period fine-tuning transferred in this comparison at ~2.2x its local gain
+(+0.0015 on B); this does not by itself establish the test period's distance from train or valid.
+Rank 369 -> 209/5506. Following the rule: slot 4 = seed
 replicate `gru128_kd12fin_y_s1_ft` (21NASGEA, 00:56 UTC) alongside slot 3 (2P20QHYP, 00:51 UTC); slot 5 =
 `lstm128_kd12fin_y_ft` (LSTM version of slot 3) once one of them finishes. Next: push period adaptation
 further (more valid weight, longer fine-tune, ensembles of fine-tuned students that fit 40 min).
