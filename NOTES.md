@@ -299,6 +299,22 @@ calibration/export or replace the ready submission candidates. The higher-capaci
 replicate and no measured scorer runtime. Preserve the checkpoint for possible later teacher use;
 prioritize the queued representation/objective trials instead. Best calibrated B remains 0.68417.
 
+Commands 3/9 and 4/9 completed: `gru128_la16_histlabel_e6` reaches all-valid 0.68862071 / B 0.68194204
+(+0.00105 B over the reference); `gru128_la16_book_e6` reaches 0.68857 / 0.68168 (+0.00079 B).
+Neither point-output model meets the promotion gate. Do not implement the book CPU branch or export a
+new production model on this evidence. Hist-label supervision has a modest positive result, not the
+material gain sought here.
+
+Additional histogram-readout probe, specified before B evaluation: the trained histogram auxiliary head
+has not yet been evaluated as a predictor. Compute the expectation of its 64 bin midpoints, then choose
+a per-target convex blend with the point head using ONLY valid A from the fixed grid {0, .25, .5, .75, 1}.
+Evaluate the chosen blend on B once, alongside the predefined point-only and histogram-only diagnostics;
+report a paired sequence-bootstrap interval. No new training and no B-based blend selection. The probe
+streams per-sequence sufficient statistics, not all hidden states. Source: scripts/hist_readout_probe.py;
+19 related tests pass. This is an alternate inference hypothesis, not promotion of the below-gate point
+head; if it works, the CPU runtime must explicitly implement it. Current exports still use only the
+point head. Do not claim the histogram branch is already deployed.
+
 Implementation: connectome/book.py, connectome/objectives.py, trainer flags, scripts/mix_teachers.py.
 Mixing streams clipped float16 teacher files, validates shape/finiteness and never overwrites targets.
 A real-data smoke run combining book encoding, histograms, uniform distillation weights and density
