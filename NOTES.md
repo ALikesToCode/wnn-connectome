@@ -292,6 +292,13 @@ are finite. Metadata confirms seed 1, lookahead 16, non-centered convolutions. T
 result, not a causal-student gain or submission candidate. The queued ensemble build validates all target
 blocks before use; do not prebuild/overwrite those targets and cause its exclusive-write step to fail.
 
+Second completed command (2/9): `gru192_la16_e6` finishes six epochs at all-valid 0.68900851 /
+B 0.68171803. Relative to the fixed 128-wide six-epoch reference, gains are +0.00104 all-valid /
++0.00083 B. Positive, but below the preregistered B >=0.68289 promotion gate, so do not spend on its
+calibration/export or replace the ready submission candidates. The higher-capacity result has no seed
+replicate and no measured scorer runtime. Preserve the checkpoint for possible later teacher use;
+prioritize the queued representation/objective trials instead. Best calibrated B remains 0.68417.
+
 Implementation: connectome/book.py, connectome/objectives.py, trainer flags, scripts/mix_teachers.py.
 Mixing streams clipped float16 teacher files, validates shape/finiteness and never overwrites targets.
 A real-data smoke run combining book encoding, histograms, uniform distillation weights and density

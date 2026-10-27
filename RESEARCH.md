@@ -65,6 +65,10 @@ Additional primary-source motivation:
   averaging teacher responses and variance-aware transfer. Deterministic models with different horizons
   or seeds are not guaranteed to satisfy its noise assumptions; the local experiment must decide.
 
+The first capacity trial completed: GRU192 with LA16 targets reaches all-valid 0.68901 / B 0.68172,
+only +0.00083 B over the matched 128-wide reference. It is not promoted. This is a negative promotion
+decision for this tested capacity change, not a conclusion that architecture cannot improve.
+
 All student trials use six epochs and the same train-only protocol. Promote a final B score >=0.68289
 before spending on calibration/export. Teacher-only future-context scores are not student gains. The
 aspirational target is 0.70 B, but the trial setup is not a promise of achieving it.
