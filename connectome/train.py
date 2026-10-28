@@ -27,6 +27,7 @@ from connectome.data import (
 )
 from connectome.event_aux import EventAux, event_labels, fit_event_axes
 from connectome.feature_kd import fit_feature_kd
+from connectome.lattice import lattice_loss
 from connectome.metric import evaluate
 from connectome.min_gru import validate_min_gru_tau
 from connectome.mixup import (
@@ -257,6 +258,9 @@ def main():
     ap.add_argument("--hist-weight", type=float, default=0.3)
     ap.add_argument("--hist-target", choices=("label", "teacher"), default="label",
                     help="teacher uses the configured teacher/label mixture")
+    ap.add_argument("--lattice-aux", choices=("", "joint", "independent"), default="",
+                    help="training-only cross entropy over each sequence's exact label lattice")
+    ap.add_argument("--lattice-weight", type=float, default=0.3)
     ap.add_argument("--epochs", type=int, default=6)
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--micro-batch", type=int, default=0,
@@ -336,6 +340,10 @@ def main():
                            or args.aug_scale or args.aug_shift or args.aug_group_drop or args.online_teacher):
         ap.error("--event-aux requires train-only GRU MSE with an input projection, without other auxiliary "
                  "heads, freezing, microbatching, dropout, input augmentation or online teachers")
+    if args.lattice_aux and (args.micro_batch or args.seq_mixup or args.dens_drop or args.loss == "histogram"
+                             or not args.lattice_weight > 0 or not math.isfinite(args.lattice_weight)):
+        ap.error("--lattice-aux needs a finite positive --lattice-weight, without microbatching, mixup, "
+                 "density dropping or the histogram loss")
     if args.micro_batch < 0 or args.micro_batch > args.batch:
         ap.error("--micro-batch must be between 0 and --batch")
     if args.micro_batch and (args.rnn != "mingru" or args.loss != "mse" or args.amp != "none"
@@ -421,7 +429,8 @@ def main():
                                  ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
                                  ("fe_evd", args.fe_evd), ("fe_ext", args.fe_ext), ("fe_ofi", args.fe_ofi),
                                  ("book_encoder", args.book_encoder), ("hist_bins", args.hist_bins),
-                                 ("hist_readout", args.hist_readout), ("min_gru_tau_max", args.min_gru_tau_max))
+                                 ("hist_readout", args.hist_readout), ("min_gru_tau_max", args.min_gru_tau_max),
+                                 ("lattice_aux", args.lattice_aux))
                if v or (k == "min_gru_tau_max" and args.rnn == "mingru")},
     )
     model = SeqModel(cfg).to(device)
@@ -449,7 +458,11 @@ def main():
                                                            np.setdiff1d(np.arange(valid.n), VALID_B))
         sources.append((valid, np.tile(vi, args.valid_repeat)))
     if args.init:
-        model.load_state_dict(torch.load(args.init, weights_only=False, map_location=device)["state_dict"])
+        init_state = torch.load(args.init, weights_only=False, map_location=device)["state_dict"]
+        if not hasattr(model, "lattice_heads"):
+            # training-only heads of a lattice-auxiliary base are not part of the predictor
+            init_state = {k: v for k, v in init_state.items() if not k.startswith("lattice_heads.")}
+        model.load_state_dict(init_state)
     else:
         fit_feature_stats(model, train, tr_idx[:48], device)
     kd, kd_meta = None, {}
@@ -468,6 +481,11 @@ def main():
         print(f"feature KD: {args.feat_kd_dim} whitened components explain {explained:.3f} of teacher variance",
               flush=True)
 
+    lattice_cls = {}
+    if args.lattice_aux:
+        # per-sequence label lattice, derived from each split's own training labels (connectome/mixup.py)
+        for split, idx in sources:
+            lattice_cls[id(split)] = lattice_classes(split.Y, np.unique(idx))
     mixup, mix_meta = None, {}
     if args.seq_mixup:
         classes = lattice_classes(train.Y, tr_idx)
@@ -644,6 +662,12 @@ def main():
                         htgt = tgt if args.hist_target == "teacher" else None
                         loss = loss + args.hist_weight * weighted_histogram_loss(
                             model.hist_out[:, lo:], yy, rwc, htgt, args.hist_sigma)
+                    if args.lattice_aux:
+                        lat_split, lat_idx = jobs[order[bi]]
+                        # Split.batch sorts its indices before reading; match that exact tensor order.
+                        cls = torch.from_numpy(lattice_cls[id(lat_split)][np.sort(lat_idx)].astype(np.int64)).to(device)
+                        loss = loss + args.lattice_weight * lattice_loss(
+                            model.lattice_heads, args.lattice_aux, model.lattice_feat[:, lo:], yy, cls, rwc)
                     if kd is not None:
                         kd_loss = kd.loss(kd_tgt[:, s + lo:s + args.chunk], kd_rw[:, s + lo:s + args.chunk, None], lo)
                         loss = loss + args.feat_kd_weight * kd_loss

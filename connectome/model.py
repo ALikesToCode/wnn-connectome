@@ -22,6 +22,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from connectome.book import BookEncoder
+from connectome.lattice import SUPPORT as LATTICE_SUPPORT
 from connectome.min_gru import MinGRU, validate_min_gru_tau
 from connectome.objectives import histogram_mean
 from connectome.order_flow import N_FLOW, ordinal_order_flow
@@ -60,6 +61,8 @@ class ModelConfig:
         if memory and (self.rnn != "gru" or not self.feat_diff or self.extra.get("event_rnn")
                        or self.extra.get("drop_cols") or self.extra.get("instrument_clock", "event") not in ("event", "row")):
             raise ValueError("instrument memory requires GRU, differences, an event/row clock, and no event_rnn/drop_cols")
+        if self.extra.get("lattice_aux", "") not in ("", "joint", "independent"):
+            raise ValueError("lattice_aux must be joint or independent")
 
     @property
     def n_feat(self) -> int:
@@ -173,6 +176,12 @@ class SeqModel(nn.Module):
                 raise ValueError("hist_bins must be at least 2")
             self.hist_head = nn.Linear(width, 2 * hist_bins)
         self.hist_out = None
+        # training-only exact-lattice heads, one per label class (connectome/lattice.py); never exported
+        lattice = self.cfg.extra.get("lattice_aux", "")
+        if lattice:
+            self.lattice_heads = nn.ModuleList([nn.Linear(width, n * n if lattice == "joint" else 2 * n)
+                                                for n in LATTICE_SUPPORT])
+        self.lattice_feat = None
 
     # ---- causal feature transform -------------------------------------------------
     def init_feat_state(self, x0: torch.Tensor):
@@ -327,6 +336,7 @@ class SeqModel(nn.Module):
         logits = (self.hist_head(u).reshape(*u.shape[:-1], 2, -1)
                   if hasattr(self, "hist_head") and (self.training or hist_readout) else None)
         self.hist_out = logits if self.training else None
+        self.lattice_feat = u if (self.training and hasattr(self, "lattice_heads")) else None
         if hist_readout:
             y = histogram_mean(logits)
         return y * self.cfg.out_scale, (fstate, new_hs)
