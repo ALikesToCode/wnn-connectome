@@ -831,7 +831,17 @@ Target values per class (60 B sequences, scored rows, in units of q): class 3 t0
 (class 3 means -0.41 / -0.66 q). corr(t0, t1) on scored rows is strongly negative: -0.62 / -0.70 / -0.85 /
 -0.90 for classes 0-3. Scored rows per sequence: 2253 / 1581 / 620 / 2589. Consistent with t0 and t1 being
 opposite-side outcomes that include a spread-like cost (e.g. future price vs current ask, current bid vs
-future price), not yet verified. Any gain has to come from features or structure that predict when and which way the book
+future price), not yet verified.
+Sol round 2 (/tmp/sol_connectome/r2/REPORT.md): the spread-cost reading does not hold up simply. t0+t1 > 0
+on 31/23/6/2% of scored rows by class, and identical current i0 price states give different sums; ticks,
+spread and top queues are not recovered from the normalised columns. Class 3: zero targets carry no weight
+and ~88% of its centred weighted variance sits at |y/q| >= 2, so it is a tail-direction problem; ENS6
+weighted sign AUC 0.794/0.780, explaining 18.7%/18.2% of weighted variance (LA64 ~49%). Current/previous
+price blocks explain 87-89% of class-3 target increments, but a causal increment tracker loses 0.0015
+within class 3 (errors accumulate into the level). A bounded i0 volume-contrast readout adds +0.0007 sampled
+B with intervals crossing zero (like earlier readout heads that gave 0 public). Remaining ideas, both with
+central expectation ~0: an asynchronous per-instrument residual branch (-0.002..+0.003) and weighted
+sign/conditional-size heads (-0.001..+0.002). Neither reviewer found a measured path to +0.008. Any gain has to come from features or structure that predict when and which way the book
 breaks; distillation tweaks cannot add that.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
