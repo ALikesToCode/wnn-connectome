@@ -747,6 +747,23 @@ tests pass. Three six-epoch GRU128 students, otherwise the control's command (gr
    because labels ignore the dropped rows; here the targets follow the input. This is the only run that adds
    new teacher-consistent samples. Prediction B -0.002..+0.002.
 3. gru128_la8to16_e6: curriculum LA8 for two epochs, then LA16 for four. Prediction B -0.001..+0.001.
+
+Outcome (02:56 UTC), all inside their predictions, none near the gate:
+| run | all-valid | B | B vs control |
+|---|---|---|---|
+| gru128_la16on_dd20_e6 (online teacher, density drop 0.2) | 0.68771 | 0.68048 | -0.00041 |
+| gru128_la16_fkd32_e6 (feature KD 32, weight 0.1) | 0.68795 | 0.68094 | +0.00005 |
+| gru128_la8to16_e6 (LA8 -> LA16 curriculum) | 0.68810 | 0.68102 | +0.00013 |
+With the cross-fit run, four different target-side changes to the same LA16 teacher all land within
++-0.0005 B of the control, which is seed noise. A GRU128 student of the LA16 family is at its limit; the only
+changes that have moved it are a better (ensemble) teacher, ENS6 +0.0015 B, and capacity, GRU192 +0.0008 and
+GRU256 on LA16ENS +0.0024 B.
+
+Next candidate (combine the two that moved): gru192_ens6_e6 = GRU192 distilled from ENS6 with the
+gru128_ens6_e6 recipe, then gru192_ens6_ftall = its all-valid fine-tune with the gru128_ens6_ftall recipe.
+Prediction: B 0.6830-0.6840 for the train-only model (gru128_ens6_e6 0.68236), public about +0.001 over
+0.66404 after the fine-tune. Submit only if the export passes parity and its local CPU time projects under
+~40 min on the scorer (GRU128 is 24.5 min).
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
 ~4x a GRU128 per row on the scorer.
