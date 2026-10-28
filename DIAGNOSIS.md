@@ -33,8 +33,8 @@ independently found no measured route of that size (summaries in NOTES.md).
 | Refreshed teacher ENS6R -> GRU128 | **Closed, negative** (2026-10-29) | Teacher +0.0008 B, but students +0.00007 base / -0.00005 after the fine-tune (three paired seeds) | 0 | None; the GRU128 cannot hold the GRU256 members' function |
 | Train-label stage (`gru128_ens6_trlab_ftall`) | Packed; public probe 2026-10-29 | Train holdout +0.0008 | about +0.0002 | Scheduled submission |
 | Wider, more diverse privileged-teacher portfolio | Downgraded | ENS6 was already Caruana-selected from 25 small students; the ENS6R student kept ~10% of its capacity-driven teacher gain | small | Only with new members a GRU128 can copy (new objectives or information, not width); each must add >= 0.0005 A-selected teacher B |
-| One-layer GRU256, projection 128 | Deprioritized | Fits the budget (~32-37 min, Astra); two-layer GRU256 equals GRU128 after the valid fine-tune | about 0 | Test only with a teacher where width helps before the fine-tune |
-| GRU96 pair, low-rank recurrence, native int8/BF16 kernels | Enablers only | No larger-model quality win exists to deploy | 0 by themselves | None until a capacity win |
+| One-layer GRU256 / 128, GRU224 / 96, GRU96 pair | **Closed, negative** (2026-10-29) | All fit the budget; after the matched valid-A fine-tune -0.0003 to -0.0015 B vs GRU128, pair -0.0007; one layer of 256 loses the width gain on LA16ENS | 0 | None |
+| Low-rank recurrence, native int8/BF16 kernels | Closed with the above | Enablers only, and no deployable shape beats GRU128 | 0 | None |
 | Robust final selection | Adopted | Wunder shake-up precedent (3rd public -> 12th private) | Protects rank, adds no signal | Frozen evaluation card, paired seeds, no new hypotheses after 2026-11-10 |
 
 Closed by measurement (do not reopen without a new mechanism): readouts (local +0.001 to +0.002, public

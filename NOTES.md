@@ -1230,6 +1230,21 @@ Reference: the production pipeline at the same stage, ftA_ens6base_ENS6_a0.5_s0,
 0.68299 / 0.68299). Gate: an arm (or the pair) earns seeds 1-2 and then an export, timing and public probe only if
 its fine-tuned B >= **0.68476** (+0.001). Prediction: every arm within +-0.0007 of 0.68376, since the
 fine-tune already equalized the two-layer GRU256.
+Outcome, final-epoch B (base / after the valid-A fine-tune):
+| arm | base | fine-tuned | vs 0.68376 |
+|---|---|---|---|
+| g256l1_la16ens_e6 (GRU128 on LA16ENS: 0.68167) | 0.68166 | 0.68251 | -0.00125 |
+| g256l1_ens6_e6 (GRU128 on ENS6: 0.68236) | 0.68216 | 0.68349 | -0.00027 |
+| g224l1_ens6_e6 | 0.68200 | 0.68351 | -0.00025 |
+| g96x2_ens6_e6 | 0.68142 | 0.68273 | -0.00103 |
+| g96x2_la16ens_e6 | 0.68095 | 0.68231 | -0.00145 |
+| GRU96 pair, fixed 50/50 (scripts/pair_eval.py) | | 0.68308 | -0.00068, chain 95% [-0.0016, +0.0000] |
+Every arm fails the gate, and none beats the GRU128 even before the fine-tune. One layer of 256 does not reproduce
+the two-layer GRU256's width gain on LA16ENS (0.68166 vs 0.68328), so that gain needs depth and width together,
+which costs ~107 scorer minutes. The two GRU96 students, trained on different teachers, still correlate 0.9967
+(each 0.996-0.998 with the GRU128), so a deployable pair has nothing to average. Report
+runs/probes/pair_g96x2_v1.json. Closed: no deployable shape or pair beats the production GRU128, so
+faster kernels, low rank and int8/BF16 engines have nothing to deploy.
 
 ## Prior art (checked 2026-10-27)
 
