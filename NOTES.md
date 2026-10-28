@@ -1204,6 +1204,23 @@ B peaks at the fine-tuned weights; extrapolation loses on B and on the train hol
 keeps B (-0.00003) and gains +0.0002 train holdout, but the train period is the wrong direction for the test
 (fine-tune gains grow on public), so production stays at lam 1. Lever closed.
 
+### Deployable capacity and diversity screen (2026-10-29, pre-registered before any result)
+
+Every shape here fits the scorer budget by Astra's timings; none had been trained. runs/capacity_pipe/arm.sh: the
+gru128_ens6_e6 recipe (six epochs, seed 0) with another GRU shape and teacher, then the matched valid-A fine-tune
+analog (alpha 0.5, 4 epochs, lr 3e-4, true mask). Arms (name: teacher, hidden / projection / layers, fine-tune
+teacher; projected scorer minutes):
+- `g256l1_la16ens_e6`: LA16ENS, 256 / 128 / 1, ENS6; 32-37 min. LA16ENS is the teacher where width helped
+  (two-layer GRU256 0.68328 vs GRU128 0.68167 before the fine-tune).
+- `g256l1_ens6_e6`: ENS6, 256 / 128 / 1, ENS6; 32-37 min.
+- `g224l1_ens6_e6`: ENS6, 224 / 96 / 1, ENS6; ~25 min.
+- `g96x2_ens6_e6` and `g96x2_la16ens_e6`: 96 / 96 / 2 each, fine-tuned with their own teachers, scored as a fixed
+  50/50 pair (no weights fitted on A, which the fine-tune has seen); 34-37 min for the pair.
+Reference: the production pipeline at the same stage, ftA_ens6base_ENS6_a0.5_s0, B **0.68376** (base seeds 1 / 2:
+0.68299 / 0.68299). Gate: an arm (or the pair) earns seeds 1-2 and then an export, timing and public probe only if
+its fine-tuned B >= **0.68476** (+0.001). Prediction: every arm within +-0.0007 of 0.68376, since the
+fine-tune already equalized the two-layer GRU256.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
