@@ -971,7 +971,8 @@ final checkpoint on full B and the 400-sequence train holdout. No best-epoch sel
 
 Advancement: standalone OR an A-selected blend with gru128_ens6_e6 (weights {0,.25,.5,.75,1}) must reach
 B >= 0.68436 and holdout >= base-0.0005, with neither target materially worse. Then seed1 and A fine-tune;
-otherwise stop this branch. A clock mechanism requires replicated event-vs-row evidence. CPU export is
+otherwise no production advancement (see the separate research criterion below). A clock mechanism
+requires replicated event-vs-row evidence. CPU export is
 explicitly blocked until a matching runtime/parity/throughput test, or distill a better causal teacher.
 
 429 full-suite tests pass, two existing warnings; 20 new architecture tests. Real-data chunk smoke has
@@ -983,6 +984,25 @@ pending read-only architecture audit; no unreturned report was used. Existing su
 Launched both seed-0 runs by 17:07 UTC in connectome-inst48-{event,row}-s0 user services; both reached
 training batches. GPU ~149 W / 2542 MHz, total use ~10 GB. Final evaluation is part of each launcher;
 no score result or promotion is claimed while the runs are still in progress.
+
+Independent assessment completed through OpenCode Go / Gemini 4 Argon. No active functional bug found;
+event-vs-row isolates the clock, but either versus GRU128 also changes width, routing and interaction.
+Before inspecting training scores, DIAGNOSIS.md added a SECONDARY research criterion: >=+0.002 B versus
+the matched LA16 reference, positive paired chain-bootstrap lower bound, and matched holdout >=-0.0005
+may earn one ENS6-target follow-up. The original 0.68436 production-oriented gate is unchanged; gains
+from stronger teachers and different architecture are not assumed additive.
+
+Measured the review's trigger-frequency concern on 64 B and 64 train-holdout sequences, seed20261028,
+all post-warm-up rows: runs/probes/instrument_event_rates_v1.json. B any-column update rates i0/i1 are
+91.55%/54.31%; within class3, 95.20%/17.69% (train-holdout class3: 94.44%/18.52%). Price-only B rates are
+29.74%/12.66% overall and 32.89%/7.19% in class3. Thus the i0 clock is dense, but hard-class i1 memory
+is held on most rows. Aggregate rate alone cannot prove equivalent dynamics. Longest sampled B quiet
+spans: i0 272 rows, i1 1213. This is mechanism relevance, not an accuracy gain. No mid-run trigger change.
+Dropout is zero in both runs; core-only dropout scope is a future-policy question, not a present bug.
+
+Row-clock control completed successfully: **B 0.68106 / train holdout 0.66934**, runtime 11m44s,
+peak host memory reported by systemd as 12.9G. It is only +0.00017 B versus the matched LA16 reference, so does not qualify
+standalone. Event-clock result and the predeclared A-only blend comparison remain pending.
 
 ## Prior art (checked 2026-10-27)
 

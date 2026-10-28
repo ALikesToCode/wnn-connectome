@@ -205,6 +205,49 @@ both new models. Median training step 0.0306 s (row), 0.0769 s (event), versus 0
 These short CUDA timings exclude data loading/full-sequence storage and are not scorer timings.
 Artifact `runs/probes/instrument_step_v1.json`; reproducible benchmark `tools/bench_instrument.py`.
 
+### Independent check and trigger-rate measurement
+
+A bounded independent assessment completed successfully through OpenCode Go / Gemini 4 Argon.
+No active functional bug was identified. The event-vs-row pair isolates the update rule, but either
+model versus the old GRU128 bundles width reduction, private input routing and bilinear readout.
+Do not attribute a baseline gain to one of those changes without a follow-up ablation.
+
+The assessment correctly distinguishes the **matched-teacher research comparison** from the
+**best-model advancement gate**. Keep the 0.68436 gate unchanged for production-oriented advancement.
+Additionally, before inspecting either training run's score, declare a secondary research criterion:
+a candidate gaining at least +0.002 B over `gru128_la16a1_e6`, with a positive paired chain-bootstrap
+lower bound and train holdout no worse than that matched reference -0.0005, can earn ONE ENS6-target
+follow-up. That is not promotion, not an assumption that teacher and architecture gains add, and not
+permission to lower the deployment gate. Report per-target scores and all tested candidates.
+
+Measured rather than assumed event frequency: `runs/probes/instrument_event_rates_v1.json`, 64 random
+B sequences and 64 random train-holdout sequences (seed 20261028), all 19,901 post-warm-up rows each.
+Compare each instrument's full 52-column change flag with its 22-column price flag. Classes come from
+recorded lattice metadata solely for diagnostics, not inference. Results on the sampled B sequences:
+
+| Input change rate | Instrument 0 | Instrument 1 |
+|---|---:|---:|
+| Any own-column change, all sampled classes | 91.55% | 54.31% |
+| Price-only change, all sampled classes | 29.74% | 12.66% |
+| Any own-column change, class 3 subset | 95.20% | 17.69% |
+| Price-only change, class 3 subset | 32.89% | 7.19% |
+
+The event clock is close to row-clock frequency for i0, but NOT for class-3 i1. On the train-holdout
+sample, class-3 any-change rates are 94.44% / 18.52%, a similar asymmetry. Across all sampled B
+classes, the longest non-updating spans are 272 rows (i0) and 1,213 rows (i1). An aggregate >60% step
+rate by itself would not establish near-identical dynamics; run lengths and state sensitivity matter.
+This measurement strengthens the relevance of preserving i1 information through inactivity, but is
+NOT evidence of a score improvement. Do not change the trigger mid-run to price-only: that would
+answer a different question and discard volume/trade information without evidence.
+
+The dropout observation is a future configuration-contract issue, not a current-run defect:
+dropout is zero here; the option presently regularizes the shared core, not private branches.
+Do not block a potentially valid core-only regularization policy just to turn a review note into a
+fix. If nonzero dropout is tested later, specify its scope and add coverage explicitly.
+A state-freezing probe remains an option if both models fail, but held-state counterfactuals are
+out of the trained distribution; rate-matched disruption controls are necessary, and GPU runtime
+has not been measured. Zero additional training does not mean negligible execution cost.
+
 ## Remaining option order
 
 1. **State/innovation intervention, then a selective structural redesign.** Measure the effect of
