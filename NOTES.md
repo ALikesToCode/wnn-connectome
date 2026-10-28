@@ -733,6 +733,20 @@ distillation from a single student, which already gave nothing. The four fold st
 (gru128_la16oof_f4_{0..3}) are kept for out-of-fold diagnostics. Distilled students sit at the teacher's
 causal limit; the next gain has to come from a better teacher or new information in the inputs, not from
 cleaner targets of the same teacher.
+
+### Online-teacher round (2026-10-28, pre-registered)
+
+research/online-teacher-kd (f1ce26f, 2316414, 8cca367, eb0cf16) is cherry-picked onto this branch; 56 related
+tests pass. Three six-epoch GRU128 students, otherwise the control's command (gru128_la16a1_e6, B 0.68089, seed
+1 0.68104). Gate: B >= 0.68289.
+1. gru128_la16_fkd32_e6: cached LA16 outputs plus feature KD (32 whitened PCA components of the frozen
+   tcn_la16 penultimate features, weight 0.1). Prediction B +0.000..+0.001: the student already copies the
+   outputs, and the features carry the same lookahead information it cannot use causally.
+2. gru128_la16on_dd20_e6: the frozen tcn_la16 recomputes targets on every augmented batch (--distill-online)
+   with event-density drop 0.2. The labelled version of this augmentation was neutral (B 0.67587 vs 0.67511)
+   because labels ignore the dropped rows; here the targets follow the input. This is the only run that adds
+   new teacher-consistent samples. Prediction B -0.002..+0.002.
+3. gru128_la8to16_e6: curriculum LA8 for two epochs, then LA16 for four. Prediction B -0.001..+0.001.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
 ~4x a GRU128 per row on the scorer.
