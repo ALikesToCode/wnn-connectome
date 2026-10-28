@@ -41,7 +41,8 @@ Closed by measurement (do not reopen without a new mechanism): readouts (local +
 -0.00005); Pearson-loss fine-tune and gamma-2 weighting; histogram, HL-Gauss and exact joint-lattice heads;
 GRU192/256 capacity after the fine-tune; minGRU, instrument memory, state hold, longer chunks; same-teacher
 seeds and seed averages; out-of-fold, feature-KD, curriculum and horizon-mix teachers; period reweighting, AdaBN
-and reconstructed-label adaptation; mixup, density dropout, event auxiliaries, class-only fine-tunes; lookahead
+and reconstructed-label adaptation; weight interpolation or extrapolation along the valid fine-tune (lam 1 is
+the B optimum); mixup, density dropout, event auxiliaries, class-only fine-tunes; lookahead
 and near-future mask weights; engineered, book-state-memory and event-anchored features; two full models in one
 submission (61m57s timeout under scorer concurrency). Not permitted: external data, future or cross-sequence
 test rows, full-test normalization, current participants' solutions.

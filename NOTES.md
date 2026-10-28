@@ -1178,6 +1178,20 @@ three-seed mean paired gain is >= +0.0003 both before and after the fine-tune, a
 positive at each stage, and mean train holdout does not drop by more than 0.0005. Otherwise drop it. This is an
 additive candidate below the 0.0015 recipe-replacement bar, not a route to the gap.
 
+### Weight interpolation and extrapolation along the valid fine-tune (2026-10-29)
+
+Valid fine-tuning is the biggest public mover after P(scored) weighting (1.7-2.4x its local analog), so the
+question was whether the fine-tune stops short (extrapolate, lam > 1) or overshoots (WiSE-FT style, lam < 1).
+scripts/ft_interp_probe.py scores base + lam x (ft - base) for gru128_ens6_e6 and its two valid-A fine-tunes
+(ftA_ens6base_ENS6_a0.5_s{0,1}); lam 1 reproduces their logged B exactly. Report runs/probes/ft_interp_v1.json.
+| lam | 0 | 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 |
+|---|---|---|---|---|---|---|---|
+| B, seed 0 / 1 | 0.68236 | 0.68352 / 0.68353 | 0.68375 / 0.68380 | **0.68376 / 0.68384** | 0.68349 / 0.68362 | 0.68304 / 0.68316 | 0.68108 / 0.68088 |
+| train holdout | 0.67076 | 0.67130 / 0.67119 | 0.67121 / 0.67108 | 0.67097 / 0.67087 | 0.67048 / 0.67041 | 0.66977 / 0.66983 | 0.66673 / 0.66672 |
+B peaks at the fine-tuned weights; extrapolation loses on B and on the train holdout (-0.0003 B at 1.25). lam 0.75
+keeps B (-0.00003) and gains +0.0002 train holdout, but the train period is the wrong direction for the test
+(fine-tune gains grow on public), so production stays at lam 1. Lever closed.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
