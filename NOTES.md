@@ -869,7 +869,11 @@ improves, or B >= F + 0.001 with holdout no worse than -0.0005. Prediction: B 0.
 Outcome (06:41 UTC): J **B 0.68240 / holdout 0.67079**, i.e. the train-only base (0.68236 / 0.67076): at
 valid repeat 1 the 936 A sequences are 8% of each epoch and change nothing. F stays ahead by 0.0014 B with
 the same holdout. J fails the rule; not worth a public slot. Valid data helps only as a final, focused
-stage. Any gain has to come from features or structure that predict when and which way the book
+stage.
+Weight soup of the two A fine-tunes (seeds 0 and 1, one base): B 0.68384 / holdout 0.67096, equal to the
+better single; fine-tunes from one base at lr 3e-4 are too close for a soup to matter. Seeds 1 and 2 of the
+base and of its all-valid fine-tune (gru128_ens6_e6_s{1,2}, gru128_ens6_ftall_s{1,2}) are queued to measure
+public seed noise before any paired public comparison. Any gain has to come from features or structure that predict when and which way the book
 breaks; distillation tweaks cannot add that.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
