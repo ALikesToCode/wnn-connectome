@@ -286,6 +286,8 @@ def main():
     ap.add_argument("--aux-weight", type=float, default=0.3)
     ap.add_argument("--event-aux", action="store_true",
                     help="training-only next-price-event CE at 8/32/128 rows; first-batch gradient calibration")
+    ap.add_argument("--event-aux-max", type=float, default=0.05,
+                    help="upper clamp on the calibrated event-loss multiplier (aims at 20%% of the main gradient)")
     ap.add_argument("--seq-mixup", action="store_true",
                     help="30%% of train batches: same-lattice sequence mixup, Beta(0.2,0.2), original label weights")
     ap.add_argument("--distill", default="", help="teacher prediction file data/<split>/<name>.npy")
@@ -445,7 +447,7 @@ def main():
     if args.event_aux:
         axes, fit = fit_event_axes(train, tr_idx)
         with torch.random.fork_rng(devices=[]):
-            event = EventAux(cfg.hidden).to(device)
+            event = EventAux(cfg.hidden, args.event_aux_max).to(device)
         event_meta = {"event_aux": {"axes": axes.tolist(), "fit": fit}}
     if args.feat_kd_dim:
         # the new head draws its initial weights from a fork, so the student's seeded stream is unchanged

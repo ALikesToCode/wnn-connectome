@@ -129,6 +129,11 @@ def test_multiplier_clamps_falls_back_and_freezes(main, event, expected):
     assert aux.set_weight(torch.tensor(900.), torch.tensor(1.)) == pytest.approx(expected)
 
 
+def test_raised_clamp_reaches_the_twenty_percent_ratio():
+    aux = EventAux(8, max_weight=1.0)
+    assert aux.set_weight(torch.tensor(1.), torch.tensor(1.)) == pytest.approx(0.2)
+
+
 def test_first_full_batch_calibration_matches_full_objectives_without_parameter_updates():
     model, event = attached()
     x = torch.randn(2, 180, 112)

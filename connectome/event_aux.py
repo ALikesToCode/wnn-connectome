@@ -75,9 +75,10 @@ def event_labels(x, axes):
 class EventAux(nn.Module):
     """Six equally averaged 3-class tasks on the top GRU output, without model keys."""
 
-    def __init__(self, hidden):
+    def __init__(self, hidden, max_weight=0.05):
         super().__init__()
         self.head = nn.Linear(hidden, 18)
+        self.max_weight = max_weight
         self.top = None
         self.weight = None
         self.calibration = None
@@ -101,7 +102,7 @@ class EventAux(nn.Module):
             event = float(event_gradient.norm())
             if not np.isfinite([main, event]).all():
                 raise ValueError("nonfinite event calibration gradients")
-            self.weight = float(np.clip(0.2 * main / event, 1e-4, 0.05)) if main and event else 0.01
+            self.weight = float(np.clip(0.2 * main / event, 1e-4, self.max_weight)) if main and event else 0.01
             self.calibration = {"main_grad_norm": main, "event_grad_norm": event, "weight": self.weight}
         return self.weight
 
