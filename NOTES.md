@@ -1194,6 +1194,13 @@ on all rows and lost 0.0011 public. The production recipe is gamma 1 and has the
 train-only models, so it is not over-specialized. Rule for final selection: no pick may trade all-rows WP for
 mask WP the way gamma 2 did.
 
+Does is_scored depend on the targets? (2026-10-29) Training weights may use labels, so a label-aware mask model
+would change the effective training target if the mask selected by y. LightGBM on 120 valid-B sequences, scored on
+120 disjoint ones (P3 is out of sample on B): P3 alone AUC 0.9433; P3 + |y| 0.9429, + y 0.9428, + (y == 0)
+0.9432. Within P3 bands the scored rate is flat in |y| (0.0274 vs 0.0307 for max|y| > 1 below P3 0.2; 0.869 vs
+0.857 above 0.8), and no row has both targets zero. The mask is independent of the targets given P3, so
+label-aware weights add nothing. Closed (inline check; numbers from the 2026-10-29 session log).
+
 Route 2 test, pre-registered before any result (runs/ens6r_pipe; teacher files data/*/G256P.npy, ENS6R.npy):
 three reference six-epoch GRU128 students of ENS6R (seeds 0-2, `gru128_ens6r_e6{,_s1,_s2}`) paired with
 gru128_ens6_e6{,_s1,_s2} (B 0.68236 / 0.68202 / 0.68169), plus the valid-A fine-tune analog of each base
