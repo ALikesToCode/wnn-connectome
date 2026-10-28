@@ -886,7 +886,23 @@ checkpoint). Runs, all seed 0, judged with scripts/holdout_eval.py:
 - seq_mixup_s0 vs seq_mixup_control_s0: the gru128_ens6_e6 recipe from scratch, with or without --seq-mixup.
   Prediction B -0.003..+0.003, central 0.
 Gate (Sol's): B >= control + 0.001, neither target worse, train holdout no worse than -0.0005; then a second
-seed before any public test. Any gain has to come from features or structure that predict when and which way the book
+seed before any public test.
+Outcome (07:13-07:36 UTC), B / train holdout:
+| run | B | holdout | vs control |
+|---|---|---|---|
+| event_control_s0 | 0.68322 | 0.67264 | |
+| event_aux_s0 (multiplier hit the 0.05 clamp; ~3% of the main gradient instead of 20%) | 0.68311 | 0.67254 | -0.0001 / -0.0001 |
+| event_aux20_s0 (--event-aux-max 1.0, multiplier 0.374, the intended 20%) | 0.68249 | 0.67215 | -0.0007 / -0.0005 |
+| seq_mixup_control_s0 (= gru128_ens6_e6 exactly) | 0.68236 | 0.67076 | |
+| seq_mixup_s0 | 0.68160 | 0.67054 | -0.0008 / -0.0002 |
+Both mechanisms rejected: the event head learns its task (CE 0.61 -> 0.56) but the stronger it is, the worse
+the forecast; mixup hurts slightly. All three of Sol's round-3 experiments failed.
+Side result: event_control_s0 itself (2-epoch train-only fine-tune of gru128_ens6_e6 on 0.5 ENS6 + 0.5
+labels) gains +0.0009 B and +0.0019 holdout over its base. Chained with the valid-A fine-tune (ftA_trlab_s0,
+same recipe as F): B 0.68404 / holdout 0.67195 vs F 0.68376 / 0.67097, i.e. +0.0003 B (inside the 0.0007
+seed spread) and +0.0010 holdout. Below the gate; a possible robustness gain, not a local one.
+The machine rebooted at ~07:30 UTC: /tmp was wiped, so /tmp/sol_connectome (Sol's three reports and probe
+scripts) is gone; the numbers quoted in these notes are what survives. Queue workers were restarted. Any gain has to come from features or structure that predict when and which way the book
 breaks; distillation tweaks cannot add that.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
