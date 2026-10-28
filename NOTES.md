@@ -723,6 +723,10 @@ students trained on LA16OOF, merged the same way) instead of ENS v2 from in-samp
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
 ~4x a GRU128 per row on the scorer.
+GRU256 in faster weight formats (gru256_la16ens_e6, local CPU7, 10 valid sequences, tools/bench.py): fp32
+separate 57.2 us/row, fp32 fused 70.0, int8 fused 42.3 (WP on those rows -0.0014), bf16 fused 44.7
+(lossless). Scaled by the GRU128's 2.26 local-to-scorer ratio: ~85 / ~63 / ~66 min. GRU256 does not fit
+the 60-min limit in any format.
 Throughput: the GPU runs at a software power cap of ~40 W (SM 442 MHz, nvidia-powerd, on AC; limit 150 W).
 Fold-teacher epochs take ~20 min where runs/tcn_la16 took 6.5 min. This is a machine setting and was not changed.
 Fixed 02:09 UTC: the MSI controller was in `comfort` (/sys/devices/platform/msi-ec/shift_mode). The user set
