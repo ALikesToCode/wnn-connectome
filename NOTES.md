@@ -1145,6 +1145,39 @@ Feature cost would be small (~0.7 us/row for memory features), but there is noth
 representation research should target causal direction/innovation information for class 3; no sum/cost
 calibrator, state-memory or event-anchor student is justified.
 
+### Deep research round 4: strategy, transfer and CPU budget (GPT-6 Astra, 2026-10-29)
+
+Report (local only): /home/mysterious/storage/scratch/connectome-astra-r4/REPORT.md; receipts in the same folder
+and runs/astra4_teacher_20261029. **No measured route to top three**; one new small measured gain.
+1. Existing models already beat ENS6 as a teacher. Blend chosen on valid A over a 0.25 simplex grid:
+   **ENS6R = 0.5 ENS6 + 0.25 gru256_la16ens_e6 + 0.25 gru256_la16_e6**, B **0.683754** vs ENS6 0.682970
+   (+0.00078, chain 95% [+0.00024, +0.00157]; unlinked B +0.00091). Rechecked here from the saved moments:
+   identical numbers, and a finer 1/8 grid on A picks nearly the same blend (B 0.683756). The A gain is only
+   +0.00031, so the B figure is the optimistic end. The GRU128 ENS6 student kept ~70% of ENS6's gain over LA16,
+   so the expected student gain is ~+0.0002-0.0005 before the valid fine-tune shrinks it.
+2. Local-to-public transfer, seven train-only rows: public = 1.100 x all-valid - 0.0968 (r 0.957; offset range
+   0.0271-0.0308). Valid fine-tuning transferred at 1.7-2.4x its A->B analog; readouts at -0.03x.
+3. CPU (tools/bench.py, P-core 4, loaded machine, random weights except the anchors): GRU128 x2 anchor 18.0-18.3
+   us/row (scorer 24m51s); one-layer GRU256 / projection 128 **23.3 us/row, ~32-37 scorer min**; one-layer
+   GRU224 / projection 96 16.9 us/row (~25 min); two GRU96 x2 24.8 us/row (~34-37 min); two-layer GRU256 fp32
+   72.5 (bf16 60.1) us/row, over budget. The int8/bf16 engine paths compress storage only and still multiply in
+   fp32; native VNNI/BF16 kernels would be a separate project with zero value until a bigger model wins.
+4. Team merge (deadline 2026-11-01): for two equal-quality models, gaining +0.003 needs weighted prediction
+   correlation <= 0.982 and +0.010 needs <= 0.941; our own students and teachers correlate 0.995-0.999.
+   Only a lawful merge with a genuinely different model has a plausible +0.005-0.010 upside. Lead's decision.
+5. Selection: use public to reject regressions, not to tune; three matched seeds per recipe change; stop new
+   hypotheses after 2026-11-10; the Predictorium shake-up (3rd public -> 12th private) argues for robust picks.
+
+Route 2 test, pre-registered before any result (runs/ens6r_pipe; teacher files data/*/G256P.npy, ENS6R.npy):
+three reference six-epoch GRU128 students of ENS6R (seeds 0-2, `gru128_ens6r_e6{,_s1,_s2}`) paired with
+gru128_ens6_e6{,_s1,_s2} (B 0.68236 / 0.68202 / 0.68169), plus the valid-A fine-tune analog of each base
+(ENS6R alpha 0.5, `ftA_ens6r*`) paired with the ENS6 recipe's (`ftA_ens6base_ENS6_a0.5_s0` and the new
+controls `ftA_ens6base_s{1,2}_ENS6_a0.5_s0`). Prediction: base +0.0003 to +0.0006,
+after fine-tune +0.0001 to +0.0004. Promote to a public probe (tools/ship.sh with TEACHER=ENS6R) only if the
+three-seed mean paired gain is >= +0.0003 both before and after the fine-tune, at least two of three pairs are
+positive at each stage, and mean train holdout does not drop by more than 0.0005. Otherwise drop it. This is an
+additive candidate below the 0.0015 recipe-replacement bar, not a route to the gap.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.

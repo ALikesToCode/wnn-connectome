@@ -18,6 +18,38 @@ experiment: no additional seed, fine-tune, export work or submission is justifie
 route is input/target representation, not another update-frequency tweak. Cancellation was requested
 for the old pending read-only architecture audit; no unreturned conclusions were used.
 
+## Route map to a top-three score (2026-10-29)
+
+Position: best public 0.66404 (`gru128_ens6_ftall`; seed 1 0.66403). Leaderboard 2026-10-27: first 0.67434,
+tenth 0.67106, so the gap is +0.0103 to first and +0.0070 to tenth; third place was not recorded. For train-only
+changes public tracks all-valid at about 1.1x, so first place needs roughly +0.008 to +0.010 all-valid on a
+train-only base. Both round-4 delegates, Sol on causal signal and Astra on strategy, transfer and CPU budget,
+independently found no measured route of that size (summaries in NOTES.md).
+
+| Route | Status | Evidence | Plausible public upside | Next action |
+|---|---|---|---|---|
+| Merge with a complementary team | Open; lead's decision; deadline 2026-11-01 | Blend algebra: at equal quality +0.003 needs weighted prediction correlation <= 0.982, +0.010 needs <= 0.941; ours correlate 0.995-0.999 | The only route with a plausible +0.005-0.010 | Decide by 2026-10-31; lawful under the rules, train/valid-only provenance, fits ~40 scorer min after compression |
+| New causal direction/innovation information (quiet rows, class 3) | Open; no candidate | Sol r4: direction carries 94-98% of the lookahead gap; book-state memory and event-anchored lead features within +-0.0005 | Large if found; low probability | Only with a new representation idea, screened as a residual head on frozen ENS6 first |
+| Refreshed teacher ENS6R -> GRU128 | Running, pre-registered | Teacher +0.0008 B (+0.0003 A) | +0.0002-0.0005 | runs/ens6r_pipe; gate in NOTES.md |
+| Train-label stage (`gru128_ens6_trlab_ftall`) | Packed; public probe 2026-10-29 | Train holdout +0.0008 | about +0.0002 | Scheduled submission |
+| Wider, more diverse privileged-teacher portfolio | Open, staged | ENS6 +0.0021 over LA16; equal 25-student average worse than the selected six | about +0.001 | Only if the ENS6R student keeps its teacher gain; each new member must add >= 0.0005 A-selected teacher B |
+| One-layer GRU256, projection 128 | Deprioritized | Fits the budget (~32-37 min, Astra); two-layer GRU256 equals GRU128 after the valid fine-tune | about 0 | Test only with a teacher where width helps before the fine-tune |
+| GRU96 pair, low-rank recurrence, native int8/BF16 kernels | Enablers only | No larger-model quality win exists to deploy | 0 by themselves | None until a capacity win |
+| Robust final selection | Adopted | Wunder shake-up precedent (3rd public -> 12th private) | Protects rank, adds no signal | Frozen evaluation card, paired seeds, no new hypotheses after 2026-11-10 |
+
+Closed by measurement (do not reopen without a new mechanism): readouts (local +0.001 to +0.002, public
+-0.00005); Pearson-loss fine-tune and gamma-2 weighting; histogram, HL-Gauss and exact joint-lattice heads;
+GRU192/256 capacity after the fine-tune; minGRU, instrument memory, state hold, longer chunks; same-teacher
+seeds and seed averages; out-of-fold, feature-KD, curriculum and horizon-mix teachers; period reweighting, AdaBN
+and reconstructed-label adaptation; mixup, density dropout, event auxiliaries, class-only fine-tunes; lookahead
+and near-future mask weights; engineered, book-state-memory and event-anchored features; two full models in one
+submission (61m57s timeout under scorer concurrency). Not permitted: external data, future or cross-sequence
+test rows, full-test normalization, current participants' solutions.
+
+Without a merge or a new signal, the remaining increments are small and correlated: expect roughly +0.0005 to
++0.0015 public over 0.66404, still 0.005-0.009 below the top ten. Top three is not supported by any measured
+route.
+
 ## What the actual baseline computes
 
 Saved `runs/gru128_ens6_e6/meta.json`, not model defaults, specifies:
