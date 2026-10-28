@@ -980,6 +980,9 @@ not CPU scorer measurements. Runner tools/run_instrument.sh refuses old run dire
 artifact runs/probes/instrument_step_v1.json. Launches use separate user-systemd units with 20 GB host
 and 40% VRAM limits, blade-testlock, and two CPU compute threads. Cancellation requested for the old
 pending read-only architecture audit; no unreturned report was used. Existing submission plan unchanged.
+Launched both seed-0 runs by 17:07 UTC in connectome-inst48-{event,row}-s0 user services; both reached
+training batches. GPU ~149 W / 2542 MHz, total use ~10 GB. Final evaluation is part of each launcher;
+no score result or promotion is claimed while the runs are still in progress.
 
 ## Prior art (checked 2026-10-27)
 
