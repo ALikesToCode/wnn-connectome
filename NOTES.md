@@ -764,6 +764,20 @@ gru128_ens6_e6 recipe, then gru192_ens6_ftall = its all-valid fine-tune with the
 Prediction: B 0.6830-0.6840 for the train-only model (gru128_ens6_e6 0.68236), public about +0.001 over
 0.66404 after the fine-tune. Submit only if the export passes parity and its local CPU time projects under
 ~40 min on the scorer (GRU128 is 24.5 min).
+Local CPU7 timing, 20 sequences: gru128_ens6_ftall 16.76 us/row, bench_gru192_la16_e6 28.72 us/row. Scaled by
+the GRU128's real scorer time (24m51s for 11.0 local min), a GRU192 projects to ~43 min.
+Outcome (03:19 UTC): gru192_ens6_e6 **0.68966 / B 0.68226** vs gru128_ens6_e6 0.68938 / B 0.68236; fine-tuned
+gru192_ens6_ftall 0.70086 / B 0.69390 (in-sample) vs gru128_ens6_ftall 0.70074 / 0.69379. Prediction missed:
+capacity adds nothing on ENS6. ENS6 is an ensemble of causal GRU students, so a GRU128 already reaches it
+(train loss 0.0014); capacity only helped on lookahead teachers, whose targets a causal model cannot fully
+reach. Not exported, not submitted.
+Every student so far, B by teacher and width:
+| teacher | GRU128 | GRU192 | GRU256 |
+|---|---|---|---|
+| LA16 (TCN, lookahead 16) | 0.68089 | 0.68172 | 0.68166 |
+| LA16ENS (lookahead ensemble) | 0.68167 | | 0.68328 |
+| ENS6 (causal student ensemble) | 0.68236 | 0.68226 | |
+The whole paradigm sits in B 0.681-0.683; first place needs roughly +0.01 all-valid more.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
 ~4x a GRU128 per row on the scorer.
