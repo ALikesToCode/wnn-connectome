@@ -1178,6 +1178,11 @@ Dataset), prizes split equally. **"Private sharing between participants is also 
 cannot be measured before a merge: before deciding, only public scores and general ideas can be compared, and
 the prediction-correlation check comes after the irreversible join.
 
+Inference inputs (starter pack utils.py, the official step-by-step scorer): each DataPoint carries only seq_ix,
+step_in_seq, need_prediction and the 112 features; need_prediction is the warm-up flag (step >= 99, checked by
+validate_sequence), and is_scored is used only by the scorer. The scored mask is therefore never an inference
+input, so it can only enter through training weights (P3) and the true-mask valid fine-tune.
+
 Route 2 test, pre-registered before any result (runs/ens6r_pipe; teacher files data/*/G256P.npy, ENS6R.npy):
 three reference six-epoch GRU128 students of ENS6R (seeds 0-2, `gru128_ens6r_e6{,_s1,_s2}`) paired with
 gru128_ens6_e6{,_s1,_s2} (B 0.68236 / 0.68202 / 0.68169), plus the valid-A fine-tune analog of each base
