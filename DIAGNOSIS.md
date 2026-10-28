@@ -35,7 +35,7 @@ independently found no measured route of that size (summaries in NOTES.md).
 | Wider, more diverse privileged-teacher portfolio | Downgraded | ENS6 was already Caruana-selected from 25 small students; the ENS6R student kept ~10% of its capacity-driven teacher gain | small | Only with new members a GRU128 can copy (new objectives or information, not width); each must add >= 0.0005 A-selected teacher B |
 | One-layer GRU256 / 128, GRU224 / 96, GRU96 pair | **Closed, negative** (2026-10-29) | All fit the budget; after the matched valid-A fine-tune -0.0003 to -0.0015 B vs GRU128, pair -0.0007; one layer of 256 loses the width gain on LA16ENS | 0 | None |
 | Low-rank recurrence, native int8/BF16 kernels | Closed with the above | Enablers only, and no deployable shape beats GRU128 | 0 | None |
-| Robust final selection | Adopted | Wunder shake-up precedent (3rd public -> 12th private) | Protects rank, adds no signal | Frozen evaluation card, paired seeds, no new hypotheses after 2026-11-10 |
+| Robust final selection | Adopted | Wunder shake-up precedent (3rd public -> 12th private); the official FAQ warns the hidden test mask may select moments unlike the visible validation subset | Protects rank, adds no signal | Frozen evaluation card, paired seeds, no new hypotheses after 2026-11-10; every final pick must also hold up on all valid rows (see NOTES.md) |
 
 Closed by measurement (do not reopen without a new mechanism): readouts (local +0.001 to +0.002, public
 -0.00005); Pearson-loss fine-tune and gamma-2 weighting; histogram, HL-Gauss and exact joint-lattice heads;

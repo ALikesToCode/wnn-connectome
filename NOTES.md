@@ -1181,7 +1181,18 @@ the prediction-correlation check comes after the irreversible join.
 Inference inputs (starter pack utils.py, the official step-by-step scorer): each DataPoint carries only seq_ix,
 step_in_seq, need_prediction and the 112 features; need_prediction is the warm-up flag (step >= 99, checked by
 validate_sequence), and is_scored is used only by the scorer. The scored mask is therefore never an inference
-input, so it can only enter through training weights (P3) and the true-mask valid fine-tune.
+input, so it can only enter through training weights (P3) and the true-mask valid fine-tune. The data overview
+also forbids carrying state across sequences or using seq_ix ("Sequences are independent: do not join them or
+carry state across them"; seq_ix is shuffled), which closes cross-sequence test-time adaptation by rule.
+
+Mask robustness (official FAQ: the test mask is hidden, "aim for reliable predictions at all required moments",
+and check other moments to reduce "the risk of weaker results on the private final test"). WP on all valid
+rows after warm-up, train-only models: unweighted gru128_diff 0.50814; P3 gamma 1 (gru128_rw1) 0.50769;
+gamma 2 (gru128_rw2) **0.49576**; gru128_la16a1_e6 0.51690; gru128_ens6_e6 0.51917. Gamma-1 mask weighting cost
+0.0005 on all rows while gaining +0.005 public, so the public mask resembles the valid one; gamma 2 cost 0.012
+on all rows and lost 0.0011 public. The production recipe is gamma 1 and has the best all-rows score of the
+train-only models, so it is not over-specialized. Rule for final selection: no pick may trade all-rows WP for
+mask WP the way gamma 2 did.
 
 Route 2 test, pre-registered before any result (runs/ens6r_pipe; teacher files data/*/G256P.npy, ENS6R.npy):
 three reference six-epoch GRU128 students of ENS6R (seeds 0-2, `gru128_ens6r_e6{,_s1,_s2}`) paired with
