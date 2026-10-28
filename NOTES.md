@@ -907,6 +907,21 @@ Fixed 02:09 UTC: the MSI controller was in `comfort` (/sys/devices/platform/msi-
   rather than assuming the latter must win; seed soups of fine-tunes from one base cost nothing at inference
   (tools/soup.py). See RESEARCH.md for the extended source list and untried directions.
 
+## Submission plan, 2026-10-28/29 UTC (public seed noise)
+
+Purpose: measure how much the public score moves by seed alone for the current best recipe, so later paired
+public comparisons have a noise gate (Sol round 3, section 5). Same architecture and engine as
+gru128_ens6_ftall (24m51s on the scorer). Both packed as submissions/<name>.zip, float32 parity PASS
+(tools/parity32.py, max error 1.19e-6 / 1.62e-6), unpacked smoke PASS, 856 KB.
+Local (all-valid fine-tunes, so B is in-sample): base B 0.68236 / 0.68202 / 0.68169 for seeds 0/1/2;
+fine-tune B 0.69379 / 0.69451 / 0.69458; train holdout 0.67062 / 0.67165 / 0.67185.
+1. `gru128_ens6_ftall_s1` (seed 1 base and fine-tune): submitted with the last 2026-10-28 slot.
+2. `gru128_ens6_ftall_s2` (seed 2): first slot of 2026-10-29.
+Prediction: each within 0.66404 +- 0.0015. Decision: the range over seeds 0-2 is the public noise for
+single-seed comparisons; a later recipe change needs a paired mean gain of at least twice that range (and at
+least 0.0015) over three seeds before it replaces this recipe. Further 2026-10-29 slots stay empty unless
+a newer plan section adds candidates.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
