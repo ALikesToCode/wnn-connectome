@@ -1110,6 +1110,21 @@ top of P3: is_scored is not a function of the near future, so a lookahead mask m
 weights (consistent with the earlier shifted-input lookahead mask models, AUC 0.941/0.925). Lever closed.
 Report runs/probes/mask_window_v1.json.
 
+### Does GRU256 capacity survive the production fine-tune? (2026-10-28)
+
+The only measured capacity gain is gru256_la16ens_e6 (B 0.68328, +0.0009 over the GRU128 ENS6 student), and
+GRU256 does not fit the scorer budget with the current engine. Before any engine work: the identical valid-A
+fine-tune that takes gru128_ens6_e6 to B 0.68376 / 0.68384 (seeds 0/1; 4 epochs, lr 3e-4, alpha 0.5, true
+mask), applied to the GRU256 base. Prediction 0.6840-0.6855. Outcome, B by epoch / final train holdout:
+| run | ep0 | ep1 | ep2 | ep3 (final) | holdout |
+|---|---|---|---|---|---|
+| ftA_gru256_la16ens_ENS6_a0.5_s0 | 0.68304 | 0.68436 | 0.68390 | **0.68378** | 0.67139 |
+| ftA_gru256_la16ens_LA16ENS_a0.5_s0 | 0.68302 | 0.68447 | 0.68387 | **0.68369** | 0.67040 |
+| ftA_ens6base_ENS6_a0.5_s0 (GRU128 reference) | 0.68231 | 0.68354 | 0.68369 | 0.68376 | 0.67097 |
+Prediction missed: at the matched recipe the GRU256 pipeline equals GRU128. It peaks after one epoch then
+overfits A; even its best epoch (chosen on B, so optimistic) is only +0.0006-0.0007. Capacity is not the
+production bottleneck; a faster engine to deploy GRU256 is not justified on this evidence.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
