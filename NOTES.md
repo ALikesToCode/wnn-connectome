@@ -1098,6 +1098,18 @@ teacher converge to the same function, so a same-recipe ensemble at inference wo
 for no gain. Ensembles only helped when members approximate an unreachable (lookahead) target differently
 (ENS6 itself: +0.002 over its members). Any inference-time ensemble needs genuinely different members.
 
+### Can training weights use the future? Non-causal mask probe (2026-10-28)
+
+Row weights only shape training, so they may use future inputs, and P(scored) weighting was the change that
+transferred most to the leaderboard (3.5x). scripts/mask_window_probe.py fits LightGBM on the seven raw groups'
+change indicators at offsets -8..+8 plus current a0-a7, with and without P3, on 100 valid-B sequences and
+scores 100 disjoint B sequences (P3 was fitted on A, so it is out of sample on both). AUC on 1.99M rows:
+P3 alone **0.9478**; event windows causal 0.8306, two-sided 0.8413; P3 + causal window 0.9461, P3 + future
+window 0.9469, P3 + two-sided 0.9472. Future events add ~0.01 AUC to the window features alone and nothing on
+top of P3: is_scored is not a function of the near future, so a lookahead mask model cannot sharpen the train
+weights (consistent with the earlier shifted-input lookahead mask models, AUC 0.941/0.925). Lever closed.
+Report runs/probes/mask_window_v1.json.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
