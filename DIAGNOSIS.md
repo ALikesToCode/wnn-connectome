@@ -318,11 +318,12 @@ not a submission and does not establish a causal Bayes limit.
 
 ## Remaining option order
 
-1. **Exact joint-lattice head as a bounded structural experiment.** Rebuild the missing tick/support
-   audit first. Compare joint versus independent exact-lattice distributions with equal inputs,
-   parameter budgets and regularization. Current generic marginal histograms already failed; a
-   distribution does not add information by itself. The head must help hard-class tail direction,
-   not merely likelihood, zero-label accuracy or lattice rounding.
+1. **Exact joint-lattice head: done 2026-10-28, negative.** Support audit (all labels exactly on their
+   class lattice; strong joint k0/k1 structure) and a training-only joint head versus a product-model
+   control on the ENS6 recipe. Joint B 0.68168, product 0.68159, histogram-label arm 0.68261, reference
+   mean 0.68202 (seed range 0.00067). Both lattice heads lower class-3 WP and train holdout (-0.0012 to
+   -0.0014); joint structure adds nothing over the product. Details in NOTES.md. Do not revisit label-
+   distribution heads on this recipe without a new mechanism.
 2. **Recover nonlinear structure from mixture coordinates.** Verify identifiability and held-sequence
    stability before guessing queues or symmetries. Linear unmixing alone is already spanned by the
    input projection. Compare any recovered nonlinear features with PCA/random-rotation and equal-

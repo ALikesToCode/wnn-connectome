@@ -1071,6 +1071,33 @@ calibration. Promotion: two more seeds of the passing arm; paired three-seed mea
 seeds, fine-tune, export or submission. Ceiling expectation: +0.001-0.002 B at best. Even a pass does not
 close the ~0.010 public gap to first place on its own.
 
+Outcome (19:20 UTC): **no arm passes; stop.** Reference seeds 0/1/2 holdout 0.67076 / 0.67063 / 0.67101
+(runs/probes/ens6_reference_holdout_v1.jsonl; mean 0.67080).
+| run | B | train holdout | B vs ref mean | class-3 WP | class-3 tail sign AUC t0/t1 |
+|---|---|---|---|---|---|
+| gru128_ens6_e6 (ref seed 0) | 0.68236 | 0.67076 | +0.00034 | 0.42881 | 0.8005 / 0.7918 |
+| gru128_ens6_latj_s0 (joint lattice) | 0.68168 | 0.66961 | -0.00034 | 0.42702 | 0.7994 / 0.7910 |
+| gru128_ens6_lati_s0 (product control) | 0.68159 | 0.66939 | -0.00043 | 0.42686 | 0.7991 / 0.7902 |
+| gru128_ens6_hl64_s0 (64-bin label histogram) | 0.68261 | 0.67027 | +0.00059 | 0.42859 | 0.8009 / 0.7920 |
+Predictions held for joint-minus-independent (+0.00009) and the histogram arm; both lattice arms landed at
+the low end of their range. Exact lattice supervision on train labels lowers class-3 WP and tail direction
+and costs ~0.0012-0.0014 of train holdout: it fits train-label detail that does not generalize, and the joint
+factorization adds nothing over the product model. The histogram arm misses the B bar by 0.00008 and loses
+0.0005 holdout; with seed noise ~0.0003 it is not a reliable gain either. Per the preregistration: no seeds,
+fine-tune, export or submission. Mechanism report runs/probes/lattice_mechanism_v1.json
+(scripts/lattice_eval.py). Caveat on intervals: seed 1 vs seed 0 of the reference alone gets a chain-bootstrap
+interval excluding zero (-0.00034 [-0.00061, -0.00007]); these intervals are conditional on the trained
+models and understate seed variance, so they cannot certify small effects. Also, the auxiliary CE (~1 nat
+x 0.3) dwarfs the distillation MSE (~0.002), so gradient clipping at 1.0 likely rescales trunk updates in all
+three arms; a smaller auxiliary weight is untested, but the joint-vs-product comparison is unaffected.
+
+Side measurement (tools/ensemble.py, runs/probes/ens6_seed_average_v1.log): averaging seeds of the ENS6
+GRU128 student gains nothing. Singles B 0.68236 / 0.68202 / 0.68169; three-seed average 0.68226; pairs
+0.68237 / 0.68221 / 0.68203 (each about the mean of its two members). Students of one reachable causal
+teacher converge to the same function, so a same-recipe ensemble at inference would double scorer time
+for no gain. Ensembles only helped when members approximate an unreachable (lookahead) target differently
+(ENS6 itself: +0.002 over its members). Any inference-time ensemble needs genuinely different members.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
