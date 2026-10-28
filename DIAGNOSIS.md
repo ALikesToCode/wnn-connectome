@@ -357,7 +357,11 @@ not a submission and does not establish a causal Bayes limit.
    mean 0.68202 (seed range 0.00067). Both lattice heads lower class-3 WP and train holdout (-0.0012 to
    -0.0014); joint structure adds nothing over the product. Details in NOTES.md. Do not revisit label-
    distribution heads on this recipe without a new mechanism.
-2. **Recover nonlinear structure from mixture coordinates.** Verify identifiability and held-sequence
+2. **Recover nonlinear structure from mixture coordinates: covered (2026-10-29).** The price-like columns are a
+   fixed linear mixture (identical bid vectors across sequences at the same book shape, a constant argmax column,
+   column correlations -0.99 to +0.99), so unmixing is linear, and the nonlinear stages after it were already
+   tested: two-layer input MLP, the depth-convolutional book encoder (`la16_book`, an ENS6 member) and OFI inputs,
+   all small or no gain. Original note: verify identifiability and held-sequence
    stability before guessing queues or symmetries. Linear unmixing alone is already spanned by the
    input projection. Compare any recovered nonlinear features with PCA/random-rotation and equal-
    capacity raw-feature controls; require residual predictive value, not just reconstruction quality.
