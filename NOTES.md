@@ -778,6 +778,25 @@ Every student so far, B by teacher and width:
 | LA16ENS (lookahead ensemble) | 0.68167 | | 0.68328 |
 | ENS6 (causal student ensemble) | 0.68236 | 0.68226 | |
 The whole paradigm sits in B 0.681-0.683; first place needs roughly +0.01 all-valid more.
+
+### Error anatomy: ENS6 vs future-seeing teachers on valid B (2026-10-28)
+
+scripts/error_anatomy.py splits the global weighted Pearson additively over buckets of scored rows (exact
+shares of the gap), output runs/anatomy.json. ENS6 t0/t1 0.67935 / 0.68659; LA16 0.74063 / 0.74471; LA64
+0.82944 / 0.83398. Gap shares, t0 (t1 is the same pattern):
+- **Row type**: 60% of target variance sits on quiet rows (no i0 mid change, no trade-column change), and
+  quiet rows hold 88% of the LA16 gap (0.0537 of 0.0613) and 86% of the LA64 gap. On mid-change rows the gap
+  is 0.0016. The causal model is nearly teacher-level when an event has just happened; what it cannot do is
+  anticipate the next one during quiet stretches.
+- **|y| size**: relative to variance share, the gap is heaviest between the 95th and 99th |y| percentile
+  (35% of variance, 46% of the LA16 gap) and lightest in the top 1% (28% of variance, 7% of the gap).
+- **Position** and **volatility**: the gap is proportional to each bucket's variance share; early rows
+  (99-500) are not worse. No sign that longer memory or a regime is missing.
+- **Calibration**: a per-bucket affine map fitted on A (position, volatility quintile, row type) changes B
+  by -0.0004..+0.0001. Scale and offset are not the problem.
+So the remaining causal error is anticipating moves out of quiet stretches, not memory, regime or
+calibration. Any gain has to come from features or structure that predict when and which way the book
+breaks; distillation tweaks cannot add that.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
 ~4x a GRU128 per row on the scorer.
