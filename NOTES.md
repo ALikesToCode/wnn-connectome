@@ -948,7 +948,13 @@ fine-tune B 0.69379 / 0.69451 / 0.69458; train holdout 0.67062 / 0.67165 / 0.671
 1. `gru128_ens6_ftall_s1` (seed 1 base and fine-tune): submitted with the last 2026-10-28 slot.
 2. `gru128_ens6_ftall_s2` (seed 2): first slot of 2026-10-29.
 Prediction: each within 0.66404 +- 0.0015. Outcome: seed 1 scored 0.66403 (25m16s), 0.00001 below seed 0, although its
-train holdout is +0.001 higher: holdout differences of that size do not show up on public. Decision: the range over seeds 0-2 is the public noise for
+train holdout is +0.001 higher: holdout differences of that size do not show up on public.
+3. `gru128_ens6_trlab_ftall` (second slot of 2026-10-29): gru128_ens6_e6 -> 2-epoch train-only fine-tune on
+   0.5 ENS6 + 0.5 labels (event_control_s0) -> the usual all-valid fine-tune. Float32 parity PASS (max error
+   1.94e-6), smoke PASS, 856 KB, same engine and cost as gru128_ens6_ftall. Local: train holdout 0.67139 vs
+   0.67062 for gru128_ens6_ftall (in-sample B 0.69629 vs 0.69379); the A analog ftA_trlab_s0 is B 0.68404 vs
+   0.68376. Prediction 0.6638-0.6652. Decision: >= 0.6650 earns a seed-1 replicate before it replaces the
+   recipe; below that the train-label stage is dropped. Decision: the range over seeds 0-2 is the public noise for
 single-seed comparisons; a later recipe change needs a paired mean gain of at least twice that range (and at
 least 0.0015) over three seeds before it replaces this recipe. Further 2026-10-29 slots stay empty unless
 a newer plan section adds candidates.
