@@ -720,6 +720,14 @@ Running (runs/oof_round): four LA16 TCN fold teachers (runs/tcn_la16_f4_{0..3}, 
 the reference six-epoch GRU128 student gru128_la16oof_e6. Control: gru128_la16a1_e6 0.68797 / B 0.68089 (seed 1
 0.68778 / 0.68104). Gate +0.002 B. If it passes, the next step is an out-of-fold ensemble teacher (fold
 students trained on LA16OOF, merged the same way) instead of ENS v2 from in-sample members.
+GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
+a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
+~4x a GRU128 per row on the scorer.
+Throughput: the GPU runs at a software power cap of ~40 W (SM 442 MHz, nvidia-powerd, on AC; limit 150 W).
+Fold-teacher epochs take ~20 min where runs/tcn_la16 took 6.5 min. This is a machine setting and was not changed.
+Fixed 02:09 UTC: the MSI controller was in `comfort` (/sys/devices/platform/msi-ec/shift_mode). The user set
+`turbo` and restarted nvidia-powerd. The GPU now draws ~150 W at 2.2-2.6 GHz, and a TCN fold batch takes
+0.48 s instead of 2.1 s (4.4x). Timings above 02:09 UTC on 2026-10-28 are throttled.
 LA16OOF merged 02:23 UTC (runs/oof_LA16OOF.json). TCN fold memorization is small: in-sample minus out-of-fold
 score on 200 sequences per fold +0.00264 / +0.00224 / +0.00396 / +0.00228, mean **+0.0028**, about 1/6 of the
 label-trained GRU128's +0.0165. Fold teachers (75% of train) score B 0.7401-0.7415 vs tcn_la16 0.7427. The
@@ -797,7 +805,8 @@ shares of the gap), output runs/anatomy.json. ENS6 t0/t1 0.67935 / 0.68659; LA16
   by -0.0004..+0.0001. Scale and offset are not the problem.
 So the remaining causal error is anticipating moves out of quiet stretches, not memory, regime or
 calibration (caveat from the Sol review: (x0+x11)/2 may not be a physical mid, and quiet rows can still
-carry volume and i1 changes).
+carry volume and i1 changes). Any gain has to come from features or structure that predict when and which way the book
+breaks; distillation tweaks cannot add that.
 
 ### Tick classes (independent review by GPT-6.1 Sol, 2026-10-28; scripts and report in /tmp/sol_connectome)
 
@@ -903,16 +912,7 @@ labels) gains +0.0009 B and +0.0019 holdout over its base. Chained with the vali
 same recipe as F): B 0.68404 / holdout 0.67195 vs F 0.68376 / 0.67097, i.e. +0.0003 B (inside the 0.0007
 seed spread) and +0.0010 holdout. Below the gate; a possible robustness gain, not a local one.
 The machine rebooted at ~07:30 UTC: /tmp was wiped, so /tmp/sol_connectome (Sol's three reports and probe
-scripts) is gone; the numbers quoted in these notes are what survives. Queue workers were restarted. Any gain has to come from features or structure that predict when and which way the book
-breaks; distillation tweaks cannot add that.
-GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
-a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
-~4x a GRU128 per row on the scorer.
-Throughput: the GPU runs at a software power cap of ~40 W (SM 442 MHz, nvidia-powerd, on AC; limit 150 W).
-Fold-teacher epochs take ~20 min where runs/tcn_la16 took 6.5 min. This is a machine setting and was not changed.
-Fixed 02:09 UTC: the MSI controller was in `comfort` (/sys/devices/platform/msi-ec/shift_mode). The user set
-`turbo` and restarted nvidia-powerd. The GPU now draws ~150 W at 2.2-2.6 GHz, and a TCN fold batch takes
-0.48 s instead of 2.1 s (4.4x). Timings above 02:09 UTC on 2026-10-28 are throttled.
+scripts) is gone; the numbers quoted in these notes are what survives. Queue workers were restarted.
 
 ## Prior art (checked 2026-10-27)
 
