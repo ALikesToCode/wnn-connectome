@@ -724,6 +724,9 @@ a single model above the ENS6 ensemble (0.68297); capacity helps once targets ar
 ~4x a GRU128 per row on the scorer.
 Throughput: the GPU runs at a software power cap of ~40 W (SM 442 MHz, nvidia-powerd, on AC; limit 150 W).
 Fold-teacher epochs take ~20 min where runs/tcn_la16 took 6.5 min. This is a machine setting and was not changed.
+Fixed 02:09 UTC: the MSI controller was in `comfort` (/sys/devices/platform/msi-ec/shift_mode). The user set
+`turbo` and restarted nvidia-powerd. The GPU now draws ~150 W at 2.2-2.6 GHz, and a TCN fold batch takes
+0.48 s instead of 2.1 s (4.4x). Timings above 02:09 UTC on 2026-10-28 are throttled.
 
 ## Prior art (checked 2026-10-27)
 
