@@ -29,6 +29,13 @@ from connectome.event_aux import EventAux, event_labels, fit_event_axes
 from connectome.feature_kd import fit_feature_kd
 from connectome.metric import evaluate
 from connectome.min_gru import validate_min_gru_tau
+from connectome.mixup import (
+    LATTICE_Q,
+    SequenceMixup,
+    lattice_classes,
+    mix_sequences,
+    mixup_mse,
+)
 from connectome.model import ModelConfig, SeqModel
 from connectome.moments import (
     DISTILL_WEIGHTS,
@@ -279,6 +286,8 @@ def main():
     ap.add_argument("--aux-weight", type=float, default=0.3)
     ap.add_argument("--event-aux", action="store_true",
                     help="training-only next-price-event CE at 8/32/128 rows; first-batch gradient calibration")
+    ap.add_argument("--seq-mixup", action="store_true",
+                    help="30%% of train batches: same-lattice sequence mixup, Beta(0.2,0.2), original label weights")
     ap.add_argument("--distill", default="", help="teacher prediction file data/<split>/<name>.npy")
     ap.add_argument("--distill-alpha", type=float, default=0.5, help="target = a * teacher + (1 - a) * y")
     ap.add_argument("--distill-weight", choices=DISTILL_WEIGHTS, default="label",
@@ -305,6 +314,12 @@ def main():
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    if args.seq_mixup and (args.loss != "mse" or args.distill_weight != "label" or args.micro_batch
+                           or args.event_aux or args.aux or args.feat_kd_dim or args.hist_bins or args.online_teacher
+                           or args.dens_drop or args.aug_noise or args.aug_scale or args.aug_shift
+                           or args.aug_group_drop or args.no_train_data):
+        ap.error("--seq-mixup requires label-weighted MSE on train data without other auxiliary heads, "
+                 "microbatching, input augmentation or online teachers; added valid sequences stay unmixed")
     if args.event_aux and (args.rnn != "gru" or not args.d_in or args.loss != "mse" or args.micro_batch
                            or args.aux or args.feat_kd_dim or args.hist_bins or args.dropout or args.freeze
                            or args.train_on_valid or args.no_train_data or args.dens_drop or args.aug_noise
@@ -441,6 +456,14 @@ def main():
         print(f"feature KD: {args.feat_kd_dim} whitened components explain {explained:.3f} of teacher variance",
               flush=True)
 
+    mixup, mix_meta = None, {}
+    if args.seq_mixup:
+        classes = lattice_classes(train.Y, tr_idx)
+        mixup = SequenceMixup(args.seed)
+        mix_meta = {"seq_mixup": {"q": LATTICE_Q.tolist(), "probability": 0.3, "beta": 0.2,
+                                  "class_counts": np.bincount(classes[tr_idx], minlength=4).tolist(),
+                                  "added_valid": "unmixed"}}
+
     for name, prm in model.named_parameters():
         if any(name.startswith(f) for f in filter(None, args.freeze.split(","))):
             prm.requires_grad_(False)
@@ -464,7 +487,7 @@ def main():
     amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16}.get(args.amp)
 
     meta = dict(args=vars(args), config=json.loads(cfg.to_json()), params=n_params, git=git_sha(),
-                n_train=int(n_seq), holdout=ho_idx.tolist()[:10], **kd_meta, **event_meta)
+                n_train=int(n_seq), holdout=ho_idx.tolist()[:10], **kd_meta, **event_meta, **mix_meta)
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     log = open(out / "log.jsonl", "a")
     print(f"{args.name}: {n_params} params, {n_seq} train seqs, {total_steps} steps", flush=True)
@@ -489,6 +512,7 @@ def main():
         n_loss = 0
         run_kd = 0.0
         run_event = 0.0
+        mixed_batches = 0
         # one prefetcher per split, interleaved in a random order
         per_split = {}
         for j in order:
@@ -556,6 +580,16 @@ def main():
                     meta["event_aux"]["calibration"] = event.calibration
                     (out / "meta.json").write_text(json.dumps(meta, indent=1))
                     print(f"event auxiliary calibration: {json.dumps(event.calibration)}", flush=True)
+            mixed = None
+            if mixup is not None and per_split[key][0] is train:
+                # Split.batch sorts its indices before reading; match that exact tensor order.
+                idx = np.sort(jobs[order[bi]][1])
+                plan = mixup.plan(classes[idx])
+                if plan is not None:
+                    x, target, weight = mix_sequences(x, y, tgt_all if has_t else None,
+                                                     rw[..., None] if use_p else None, *plan)
+                    mixed = (target, weight)
+                    mixed_batches += 1
             state = None
             for s in range(0, T, args.chunk):
                 xc, yc = x[:, s:s + args.chunk], y[:, s:s + args.chunk]
@@ -583,6 +617,9 @@ def main():
                     if args.loss == "histogram":
                         htgt = tgt if args.hist_target == "teacher" else None
                         loss = weighted_histogram_loss(model.hist_out[:, lo:], yy, rwc, htgt, args.hist_sigma)
+                    elif mixed is not None:
+                        target, weight = mixed
+                        loss = mixup_mse(p, target[:, s + lo:s + args.chunk], weight[:, s + lo:s + args.chunk])
                     elif args.loss == "mse":
                         loss = weighted_mse(p, yy, rwc, tgt, wy)
                     elif args.loss == "corr":
@@ -643,6 +680,8 @@ def main():
             rec["feat_kd_loss"] = run_kd / max(1, n_loss)
         if event is not None:
             rec.update(event_aux_loss=run_event / max(1, n_loss), event_aux_weight=event.weight)
+        if mixup is not None:
+            rec["mixup_batches"] = mixed_batches
         if (epoch + 1) % args.eval_every == 0 or epoch == args.epochs - 1:
             for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):
                 vidx = np.arange(valid.n) if not args.eval_valid else np.arange(args.eval_valid)
