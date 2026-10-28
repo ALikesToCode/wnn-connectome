@@ -1035,6 +1035,42 @@ sensitivity; test now matches the CLI's explicit FP32 settings, with no relaxed 
 candidate provides a reliable improvement. Next unresolved direction: exact joint-lattice/target or
 nonlinear input representation, not another clock-frequency sweep.
 
+### Exact-lattice auxiliary trial (2026-10-28, pre-registered before any B evaluation)
+
+Support audit first (scripts/lattice_audit.py, runs/probes/lattice_support_v1.json; train rows weighted by
+P3, valid rows by the true mask). Every train and valid sequence is on its class lattice: max |Y/q - round|
+2.0e-4 / 2.5e-4, no off-lattice sequence; the in-repo label-derived classes (connectome/mixup.py
+lattice_classes) agree 100% with the external review's tick arrays, so the class arrays are reproducible
+in-repo. Unclipped half-widths 15/8/4/3 cells for q 0.125/0.241/0.469/0.657 (3q = 1.971 < 2), plus one
+terminal clip cell per side: 33/19/11/9 cells per target. Clip-cell share of metric weight is large in
+class 0 (21% train, 19% valid) and small in class 3 (7% / 3.5%). The labels' joint structure is strong:
+weighted mutual information between k0 and k1 is 0.83/0.96/1.05/1.20 nats (train; valid 0.87-1.30), and
+in class 3 the weighted sum k0+k1 is -1 on 42-50% and -2 on 35% of the weight. This is marginal label
+structure, an upper bound on what a joint head could encode, not a conditional gain.
+
+Design. One training-only head per class on the final GRU features (connectome/lattice.py), labels only
+(teacher targets are continuous). `--lattice-aux joint`: one softmax over all (k0, k1) cells.
+`--lattice-aux independent`: the sum of two per-target softmaxes, i.e. the same pair log-likelihood under
+a product model. Both use row weight mean(|clip y0|, |clip y1|) x (P3 + 0.05), so they differ ONLY in
+factorization; zero labels carry no weight. Loss = the unchanged ENS6 distillation MSE + 0.3 x lattice CE.
+The deployed predictor is untouched: eval outputs and the exported weights/engine are byte-identical to a
+plain model (tests/test_lattice.py), and a plain fine-tune from a lattice base drops the heads.
+Third arm: the existing 64-bin HL-Gauss label histogram auxiliary (weight 0.3, sigma 0.1), which gave
++0.00105 B on the LA16 recipe. It separates "exact joint structure" from "any label auxiliary".
+
+Runs, seed 0, otherwise exactly the gru128_ens6_e6 command (GRU128 x2, 6 epochs, batch 128, lr 2e-3,
+ENS6 alpha 1, P3 row weights): gru128_ens6_latj_s0, gru128_ens6_lati_s0, gru128_ens6_hl64_s0.
+Reference seeds 0/1/2: B 0.68236 / 0.68202 / 0.68169 (mean 0.68202, range 0.00067); holdout seed 0 0.67076,
+seeds 1-2 evaluated alongside. Predictions written now: joint and independent within -0.001..+0.0015 B of the
+reference mean, joint minus independent within +-0.0007 (seed-noise size); hist64 about +0.0005.
+Screen (per arm): B >= 0.68269 (reference mean + seed range), above the hist64 arm, and train holdout
+>= reference holdout - 0.0005. Mechanism check for any arm that passes: class-3 within-class B WP and
+weighted sign AUC on |y/q| >= 2 rows vs the reference; a gain without class-3 tail movement is labelled
+calibration. Promotion: two more seeds of the passing arm; paired three-seed mean gain >= max(2 x range,
+0.0015) before the ftall fine-tune, export, parity and a single public submission. Otherwise stop: no
+seeds, fine-tune, export or submission. Ceiling expectation: +0.001-0.002 B at best. Even a pass does not
+close the ~0.010 public gap to first place on its own.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
