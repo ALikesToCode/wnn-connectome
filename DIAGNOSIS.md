@@ -12,8 +12,10 @@ The first executed direction is a gradient-allocation and intermediate-represent
 have now run. Neither found a material correction worth deploying. Do not turn their negative
 results into a universal causal ceiling, or spend another broad loss/readout sweep on these recipes.
 The next discriminator is recurrent-state dynamics: distinguish useful innovation memory, elapsed
-quiet time, and cross-instrument processing before selecting a new cell or encoder. An independent
-architecture audit is still pending at this checkpoint; its conclusions are not assumed here.
+quiet time, and cross-instrument processing. The controlled instrument-memory architecture below is
+now implemented and verified. Rather than infer memory utility from off-distribution state resets,
+test its event clock against an otherwise identical row-clock model. Cancellation was requested for
+the still-pending read-only architecture audit; no unreturned conclusions were used.
 
 ## What the actual baseline computes
 
@@ -144,6 +146,64 @@ that the layers contain no other recoverable information, or that end-to-end red
 
 Artifacts: `runs/probes/layer_{train,A}_v1.{json,npz}`. Core runtime 30.6/21.9 s, peak GPU
 allocation 3.02/2.75 GB. The stored coefficients and per-sequence moments permit reproduction.
+
+## Controlled architecture trial: independent instrument memory
+
+Pre-registered before full training on 2026-10-28. This is a research candidate, not an improved
+submission yet. Implementation commit: `16d19a1`.
+
+Keep a two-layer row-clock GRU with width 112, so every new row still influences the forecast.
+In parallel, each instrument gets a private projection of its own 52 current values plus 52
+first differences, followed by a 48-unit GRU. These branches are fed BEFORE the shared input
+projection, not after the old mixed first GRU. Their states and an elementwise cross-instrument
+product join the main state at the readout. The extra eight raw columns remain available to the
+main row core. No physical queue ordering, instrument swap symmetry, or label-at-inference is assumed.
+
+Two models have identical initial parameters, targets, loss weights, optimizer, schedule and data:
+
+- `gru112_inst48_event_la16_s0`: each private memory updates only when any of its instrument's raw
+  columns changes. The first sequence row initializes it. i0 and i1 have independent event clocks.
+- `gru112_inst48_row_la16_s0`: both private memories update every row. This is the capacity and
+  input-routing control, separating clock effects from just adding branches/interactions.
+
+Both have **215,890 parameters**, below the 227,202-parameter original. Worst-case dense matrix
+multiply count is approximately 213,760 MACs/row versus 225,536 for the reference; nonlinear and
+bookkeeping costs are NOT included, so this is not a CPU-runtime guarantee. No CPU export is permitted
+until an exact implementation, numerical parity and real throughput checks exist. Distillation to
+an ordinary GRU is an alternative if the architecture becomes a genuinely stronger causal teacher.
+
+Use the existing six-epoch LA16 recipe, not ENS6 imitation: LA16 supplies training-only future context,
+so a new causal representation has more opportunity than merely recopying the existing causal ensemble.
+Reference `gru128_la16a1_e6` uses the same seed, sampling, labels/P3 weights and schedule. The disabled
+new flag preserves initialization, forward computation and checkpoint compatibility; current matched
+row/event models are trained from scratch, not initialized from the baseline.
+
+Commands: `bash tools/run_instrument.sh event 0` and `bash tools/run_instrument.sh row 0`.
+Each refuses to overwrite a prior run, trains six epochs, and computes full B plus train-holdout
+scores from `last.pt`. Run in separate user-systemd units capped at 20 GB host memory and 40% VRAM,
+with `blade-testlock` and two CPU compute threads each. Keep the old submission untouched.
+
+Advancement criteria, before results:
+
+1. Evaluate each final checkpoint, never pick the best B epoch. Report both targets and class-3
+   behavior; random B remains a research set, not unseen-period proof.
+2. Either a standalone model or an A-only selected convex blend with `gru128_ens6_e6` must reach
+   **B >= 0.68436** (+0.002 versus the best train-only single), with P3 train holdout no worse than
+   baseline -0.0005 and neither target materially degraded. Blend weights restricted to
+   {0, .25, .5, .75, 1}, chosen on A only; report both families, not only the winner.
+3. Only a qualifying result earns seed 1 and the staged valid-A fine-tune. An event/row difference
+   attributes a clock benefit only if it repeats; a row-model win may instead support input routing.
+4. A future submission additionally requires causal rowwise parity, size and conservative CPU-time
+   gates. Do not use a public slot for a barely different or unexportable prototype.
+
+Verification: **429 tests pass**, two existing warnings; seven pre-existing production-file lint
+findings are unchanged and none introduced. Twenty new tests cover first-row initialization,
+private input isolation, distinct clocks with identical initial weights, full/chunk/row equivalence,
+future-prefix invariance, gradients, checkpoint loading, disabled behavior, CLI integration and an
+export guard. Real batch128/T1000 smoke: finite gradients, peak chunk allocation about 2.57 GB for
+both new models. Median training step 0.0306 s (row), 0.0769 s (event), versus 0.0197 s reference.
+These short CUDA timings exclude data loading/full-sequence storage and are not scorer timings.
+Artifact `runs/probes/instrument_step_v1.json`; reproducible benchmark `tools/bench_instrument.py`.
 
 ## Remaining option order
 

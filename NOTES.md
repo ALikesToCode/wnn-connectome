@@ -954,6 +954,33 @@ selective structural redesign; independent architecture audit still pending at t
 New diagnostic tests: 22 pass; full suite 409 pass, two existing warnings. Measurements use CUDA,
 ~2.8-3.3 GB peak allocation, two CPU threads and blade-testlock. No production code or schedule change.
 
+## Independent-instrument memory trial (2026-10-28, pre-registered)
+
+Implementation `16d19a1`; protocol and advancement criteria in DIAGNOSIS.md. Move from cheap frozen
+readout/weight probes to a controlled architecture trial. Keep a row-clock GRU112x2, plus two private
+48-unit instrument GRUs fed their own 52 raw inputs and 52 differences before shared compression.
+Readout sees the main state, both private states and their elementwise interaction. Event variant
+updates each private memory on any own-instrument change; row variant updates them every row. Both
+initialize on the first row; the main core always updates, so forecasts are never held between events.
+This differs from the old i0-price-clocked branch on an already-mixed first GRU.
+
+`gru112_inst48_{event,row}_la16_s0`: identical 215,890-parameter models and initialization, differing only
+in clock; six-epoch LA16 alpha1, original |y|*(P3+.05) loss, batch128/chunk1000, lr.002, seed0. Reference
+is gru128_la16a1_e6, with unchanged disabled-flag behavior. Each launcher automatically evaluates its
+final checkpoint on full B and the 400-sequence train holdout. No best-epoch selection.
+
+Advancement: standalone OR an A-selected blend with gru128_ens6_e6 (weights {0,.25,.5,.75,1}) must reach
+B >= 0.68436 and holdout >= base-0.0005, with neither target materially worse. Then seed1 and A fine-tune;
+otherwise stop this branch. A clock mechanism requires replicated event-vs-row evidence. CPU export is
+explicitly blocked until a matching runtime/parity/throughput test, or distill a better causal teacher.
+
+429 full-suite tests pass, two existing warnings; 20 new architecture tests. Real-data chunk smoke has
+finite gradients and ~2.57 GB peak allocation. Median CUDA step: row .0306s, event .0769s, reference .0197s;
+not CPU scorer measurements. Runner tools/run_instrument.sh refuses old run directories; benchmark
+artifact runs/probes/instrument_step_v1.json. Launches use separate user-systemd units with 20 GB host
+and 40% VRAM limits, blade-testlock, and two CPU compute threads. Cancellation requested for the old
+pending read-only architecture audit; no unreturned report was used. Existing submission plan unchanged.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
