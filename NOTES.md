@@ -1177,6 +1177,18 @@ after fine-tune +0.0001 to +0.0004. Promote to a public probe (tools/ship.sh wit
 three-seed mean paired gain is >= +0.0003 both before and after the fine-tune, at least two of three pairs are
 positive at each stage, and mean train holdout does not drop by more than 0.0005. Otherwise drop it. This is an
 additive candidate below the 0.0015 recipe-replacement bar, not a route to the gap.
+Outcome (2026-10-29): the written teacher reproduces the blend (valid ENS6R B 0.683754; the GRU256 pair alone,
+G256P, 0.683428). Final-epoch B, ENS6 -> ENS6R recipe, seeds 0 / 1 / 2:
+| stage | seed 0 | seed 1 | seed 2 | mean paired gain |
+|---|---|---|---|---|
+| base student | 0.68236 -> 0.68228 | 0.68202 -> 0.68205 | 0.68169 -> 0.68194 | **+0.00007** |
+| valid-A fine-tune | 0.68376 -> 0.68348 | 0.68299 -> 0.68299 | 0.68299 -> 0.68313 | **-0.00005** |
+Gate failed at both stages; prediction missed: the GRU128 keeps ~10% of the +0.0008 teacher gain instead of
+~70%. The gain comes from the two GRU256 members, whose extra function a GRU128 student apparently cannot copy.
+Dropped: no ship, no submission.
+Together with the 25-student Caruana result, the teacher headroom a GRU128 can absorb is used up; a wider teacher
+portfolio (route 4) needs members the student can copy, which the existing pool does not supply. Teacher files
+data/*/{G256P,ENS6R}.npy deleted after this record; runs/ens6r_pipe/teacher.sh rebuilds them in ~30 min.
 
 ### Weight interpolation and extrapolation along the valid fine-tune (2026-10-29)
 
