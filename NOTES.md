@@ -749,6 +749,9 @@ Decision rule once slots 1-2 score:
   improvement. A LSTM analog peaks near 8 epochs (with head: 8 ep 0.68076, 12 ep 0.68024, 16 ep 0.67898).
 - Treat ~0.001 public differences as inconclusive given previous seed variation. Do not claim first-place
   performance from the new model's in-sample all-valid score 0.70461. No submissions remain on October 27.
+Log: 00:05 UTC check: 0/5 used, nothing scoring, all earlier scores already recorded. Submitted slot 1
+`lstm128_kd12_ftall_ro` (1EYOBCTI, 00:05 UTC) and slot 2 `lstm128_kd12_ftall_e8_ro` (0PNTXMXH, 00:06 UTC);
+both scoring (2/5 today). Slots 3-5 wait for their scores and the decision rule.
 
 ## Submission plan, 2026-10-27 UTC
 
