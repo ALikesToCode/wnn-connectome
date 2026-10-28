@@ -865,7 +865,11 @@ gru128_ens6_e6 B 0.68236 / holdout 0.67076; F = ftA_ens6base_ENS6_a0.5_s0 B 0.68
 0.68384 / 0.67087). J = gru128_ens6_jointA (6 epochs from scratch, train ENS6 alpha 1 + valid A alpha 0.5,
 true mask, valid repeat 1). Decision rule (Sol's): keep J if its B is within 0.001 of F and its holdout
 improves, or B >= F + 0.001 with holdout no worse than -0.0005. Prediction: B 0.6825-0.6840, holdout
-0.6705-0.6715. Any gain has to come from features or structure that predict when and which way the book
+0.6705-0.6715.
+Outcome (06:41 UTC): J **B 0.68240 / holdout 0.67079**, i.e. the train-only base (0.68236 / 0.67076): at
+valid repeat 1 the 936 A sequences are 8% of each epoch and change nothing. F stays ahead by 0.0014 B with
+the same holdout. J fails the rule; not worth a public slot. Valid data helps only as a final, focused
+stage. Any gain has to come from features or structure that predict when and which way the book
 breaks; distillation tweaks cannot add that.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
