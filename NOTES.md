@@ -841,7 +841,31 @@ price blocks explain 87-89% of class-3 target increments, but a causal increment
 within class 3 (errors accumulate into the level). A bounded i0 volume-contrast readout adds +0.0007 sampled
 B with intervals crossing zero (like earlier readout heads that gave 0 public). Remaining ideas, both with
 central expectation ~0: an asynchronous per-instrument residual branch (-0.002..+0.003) and weighted
-sign/conditional-size heads (-0.001..+0.002). Neither reviewer found a measured path to +0.008. Any gain has to come from features or structure that predict when and which way the book
+sign/conditional-size heads (-0.001..+0.002). Neither reviewer found a measured path to +0.008.
+
+### Deep research round 3 (Sol, web allowed; /tmp/sol_connectome/r3/REPORT.md, 2026-10-28)
+
+External market data is ruled out by the rules (FAQ: train only on the provided parquet files; pre-trained
+models only if public and free of market data). Measured: next i0 price-event arrival/mark is very
+predictable causally (16-row arrival AUC 0.954, mark-sign AUC 0.939 on B), but a readout of those
+probabilities on top of ENS6 adds only +0.0005 class-3 WP (95% -0.0028..+0.0034); the true future event
+would add +0.080. Guessed bid/ask mirrors fail distribution checks (held-out discriminator AUC 1.0 / 0.999 /
+0.903), so no mirror augmentation. Literature (queue imbalance, OFI, queue-reactive and Hawkes models, DeepLOB,
+TransLOB, Sirignano-Cont pooled models, LOBCAST) needs physical queues we cannot recover, or reports
+benchmark gains that did not reproduce. Finished Predictorium (same targets/metric): validation did not
+predict LB, simple averages beat fitted blends, GRU256 overfit, mixup on 30% of batches reported +0.003, a
+public top-3 fell to 12th on the private set. Three experiments, central expectations ~0:
+1. Multi-horizon next-event supervision (training-only aux head on the GRU state): 0..+0.001, range -0.002..+0.004.
+2. Same-class sequence mixup with weight-correct targets: ~0, range -0.003..+0.003.
+3. Joint train + valid-A refit (J) vs the staged A fine-tune (F): local -0.002..+0.002; buys transfer
+   evidence for the final dataset.
+1 and 2 are being implemented by Sol in a worktree. 3 needs no code.
+Holdout reference (scripts/holdout_eval.py; train holdout = 400 unseen train sequences, |y| x P3 weights):
+gru128_ens6_e6 B 0.68236 / holdout 0.67076; F = ftA_ens6base_ENS6_a0.5_s0 B 0.68376 / 0.67097 (seed 1
+0.68384 / 0.67087). J = gru128_ens6_jointA (6 epochs from scratch, train ENS6 alpha 1 + valid A alpha 0.5,
+true mask, valid repeat 1). Decision rule (Sol's): keep J if its B is within 0.001 of F and its holdout
+improves, or B >= F + 0.001 with holdout no worse than -0.0005. Prediction: B 0.6825-0.6840, holdout
+0.6705-0.6715. Any gain has to come from features or structure that predict when and which way the book
 breaks; distillation tweaks cannot add that.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
