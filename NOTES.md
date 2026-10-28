@@ -1125,6 +1125,26 @@ Prediction missed: at the matched recipe the GRU256 pipeline equals GRU128. It p
 overfits A; even its best epoch (chosen on B, so optimistic) is only +0.0006-0.0007. Capacity is not the
 production bottleneck; a faster engine to deploy GRU256 is not justified on this evidence.
 
+### Deep research round 4: causal signal screen (GPT-6.1 Sol, 2026-10-28)
+
+Report and scripts (local only): /home/mysterious/storage/scratch/connectome-sol-r4/REPORT.md; receipts
+runs/probes/sol4_*. Baseline is the cached ENS6 ensemble (B 0.682970, holdout 0.672312). **No candidate
+warrants student training.**
+1. Gap anatomy by target structure (Shapley swap of s = t0+t1 and d = t0-t1 between ENS6 and a teacher,
+   diagnostic only): direction carries 94.2% of the LA16 gain on B (+0.0562 of +0.0597) and 98.0% of LA64's;
+   class 3 the same (94.5% / 101%); train holdout 97-98%. Swapping in a teacher's sum alone loses (-0.0035
+   LA16). The level problem is directional too (direction-level oracle +0.0319 B vs sum-level -0.0048). Quiet
+   ("other") rows have the largest teacher gaps (ENS6 WP 0.399 there vs 0.821 on i0-price rows).
+2. Exact discrete book-state memory (36 causal features: visit/entry counts, dwell age, revisit gap, past exit
+   direction, extrema distances, state rank, novelty), as a residual LightGBM head on frozen ENS6 fitted on A
+   with a 229-feature current-row control: B -0.00013 [-0.00097, +0.00062], holdout +0.00013.
+3. Event-anchored i1, trade and a0-a7 changes since the last i0 price event (63 features): B -0.00033
+   [-0.0025, +0.0015], holdout +0.00052. Combined with (2): B +0.00006, holdout -0.00010; class-3 changes all
+   within noise; no head recovers sequence levels.
+Feature cost would be small (~0.7 us/row for memory features), but there is nothing to deploy. Remaining
+representation research should target causal direction/innovation information for class 3; no sum/cost
+calibrator, state-memory or event-anchor student is justified.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
