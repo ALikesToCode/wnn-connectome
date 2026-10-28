@@ -19,12 +19,14 @@ score (0.617052) exactly.
 | 2026-10-26 | ens_fin_rw1 (pair, train + valid) | | | TIMEOUT | 61m57s |
 | 2026-10-26 | lstm128_kd12fin (student of T12, train + valid) | | 0.67841* | 0.65659 | 34m22s |
 | 2026-10-27 | lstm128_kd12 (student of T12, train only) | 0.68526 | 0.67771 | 0.65671 | 35m32s |
-| 2026-10-27 | lstm128_kd12_ftall (lstm128_kd12 fine-tuned on all valid) | 0.69677* | 0.69029* | **0.66004** | 35m32s |
+| 2026-10-27 | lstm128_kd12_ftall (lstm128_kd12 fine-tuned on all valid) | 0.69677* | 0.69029* | 0.66004 | 35m32s |
 | 2026-10-27 | gru128_kd12fin_y_ft (train T12 + all valid labels, then valid fine-tune) | 0.71178* | 0.70603* | 0.65858 | 24m22s |
 | 2026-10-27 | gru128_kd12fin_y_s1_ft (seed replicate of the row above) | | | 0.65972 | 24m11s |
 | 2026-10-27 | lstm128_kd12fin_y_ft (LSTM version of gru128_kd12fin_y_ft) | | | 0.65826 | 33m51s |
 | 2026-10-28 | lstm128_kd12_ftall_ro (lstm128_kd12_ftall + all-valid readout) | | (A analog 0.68064) | 0.65999 | 37m51s |
 | 2026-10-28 | lstm128_kd12_ftall_e8_ro (8-epoch all-valid fine-tune + readout) | | (A analog 0.68076) | 0.66001 | 37m36s |
+| 2026-10-28 | gru128_ens6e6 (GRU128 student of the ENS6 causal ensemble, train only) | 0.68938 | 0.68236 | 0.66162 | 24m31s |
+| 2026-10-28 | gru128_ens6_ftall (gru128_ens6e6 fine-tuned on all valid, ENS6 alpha 0.5, no head) | | (A analog 0.68376) | **0.66404** | 24m51s |
 
 Takeaways:
 - Row weighting by P(is_scored) moved the leaderboard 3.5x more than validation
@@ -691,6 +693,38 @@ base as slots 4-5 of the 2026-10-28 plan. Two GRU256 teacher members (LA16, LA16
 for a stronger second-generation causal ensemble teacher.
 Public leaderboard 2026-10-27 ~18:30 UTC: 1st 0.67434, 10th 0.67106, 50th 0.66617; ours 0.66004 (217/5526).
 
+### Why the steps are small, and memorization in the distillation chain (2026-10-28)
+
+Arithmetic. Seven train-only submissions give public = all-valid - 0.027 to 0.029, and the ENS6 student just
+transferred its local gain at ~1.2x, so all-valid remains a reliable guide for train-only changes. A valid
+fine-tune adds +0.0024 to +0.0033 on top. First place (0.67434) therefore corresponds to a train-only all-valid
+of roughly 0.697-0.700; our best is 0.68938 for an exportable GRU128 (0.68979 for gru256_la16ens_e6). The gap
+is about +0.008 to +0.010 all-valid. Since 2026-10-27 every change has been worth +0.001 to +0.005: students
+agree at 0.9936, a GRU128 already copies its causal teacher (train loss 0.0018), seed noise is 0.0004-0.0007,
+and most single changes miss the +0.002 gate. Iterating on the same teacher family cannot close +0.008.
+
+Memorization (scripts/memorization_probe.py). Two bagged four-epoch GRU128s each left out a different 20% of
+train; scoring both on each one's exclusive sequences (600 per side, |y| x P3 weights) cancels sequence
+difficulty. In-bag advantage: **+0.01654** (gru128_bag1 vs bag2) and **+0.0167** (bag2 vs bag3). It is mostly
+within-sequence (correlation of within-sequence deviations 0.601 out-of-bag, +0.0187 in-bag) with a smaller
+level part (level correlation 0.913 out-of-bag, +0.0082). A label-trained student fits row-level patterns
+specific to its own sequences, worth as much as the whole gap to first place.
+Consequence for distillation: every train-sequence target written by LA16, T12 or ENS6 is an in-sample
+prediction of a model that fitted those labels, and students copy those targets almost exactly. Cross-fitting
+(each train sequence labelled by a fold model that never saw it) removes this; stacking and Kaggle OOF
+practice do the same. An unpaired check (cached teachers on 400 holdout vs 400 in-sample sequences) is
+confounded: three random 400-sequence samples of ENS6 differ from the holdout by -0.0157 / +0.0032 / +0.0054.
+Running (runs/oof_round): four LA16 TCN fold teachers (runs/tcn_la16_f4_{0..3}, same config as tcn_la16,
+75% of train each), merged by scripts/oof_teacher.py into LA16OOF (holdout and valid get the fold mean), then
+the reference six-epoch GRU128 student gru128_la16oof_e6. Control: gru128_la16a1_e6 0.68797 / B 0.68089 (seed 1
+0.68778 / 0.68104). Gate +0.002 B. If it passes, the next step is an out-of-fold ensemble teacher (fold
+students trained on LA16OOF, merged the same way) instead of ENS v2 from in-sample members.
+GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
+a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
+~4x a GRU128 per row on the scorer.
+Throughput: the GPU runs at a software power cap of ~40 W (SM 442 MHz, nvidia-powerd, on AC; limit 150 W).
+Fold-teacher epochs take ~20 min where runs/tcn_la16 took 6.5 min. This is a machine setting and was not changed.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
@@ -762,6 +796,12 @@ scorer time. Rule "slot 1 < 0.6610": skip slot 3 and every readout; submitted sl
 (1P3BPVKQ, 00:50 UTC) and slot 5 WITHOUT the head, `gru128_ens6_ftall` (2DL2AEHK, 00:51 UTC); 4/5 used.
 Slot 4 vs lstm128_kd12 (0.65671) tests distillation-family transfer; slot 5 vs slot 4 tests valid fine-tuning
 on the new student (+0.0033 for the LSTM on 2026-10-27).
+Outcome (01:40 UTC check): slot 4 `gru128_ens6e6` **0.66162** (24m31s), inside the 0.659-0.664 hypothesis and
++0.00491 vs lstm128_kd12 (0.65671) for +0.00412 all-valid: the distillation family transfers at ~1.2x, and
+all-valid - public stays at 0.0278 (train-only offsets 0.0271-0.0293 since 2026-10-25). Slot 5 `gru128_ens6_ftall`
+**0.66404** (24m51s), inside the no-head 0.662-0.667 hypothesis: valid fine-tuning adds +0.00242 on this student
+(LSTM +0.0033). New best, public rank 88/5534 (1st 0.67434, 10th 0.67106, 50th 0.66620). A GRU128 also scores
+~11 min faster than the LSTM. One submission left today; no planned candidate remains, so none is used.
 
 ## Submission plan, 2026-10-27 UTC
 
