@@ -25,6 +25,7 @@ from connectome.data import (
     holdout_split,
     train_folds,
 )
+from connectome.event_aux import EventAux, event_labels, fit_event_axes
 from connectome.feature_kd import fit_feature_kd
 from connectome.metric import evaluate
 from connectome.min_gru import validate_min_gru_tau
@@ -276,6 +277,8 @@ def main():
     ap.add_argument("--drop-cols", default="", help="raw feature columns to ignore, e.g. 104-111,52-103")
     ap.add_argument("--aux", default="", help="comma-separated target offsets for an auxiliary head, e.g. -200,-50,50,200")
     ap.add_argument("--aux-weight", type=float, default=0.3)
+    ap.add_argument("--event-aux", action="store_true",
+                    help="training-only next-price-event CE at 8/32/128 rows; first-batch gradient calibration")
     ap.add_argument("--distill", default="", help="teacher prediction file data/<split>/<name>.npy")
     ap.add_argument("--distill-alpha", type=float, default=0.5, help="target = a * teacher + (1 - a) * y")
     ap.add_argument("--distill-weight", choices=DISTILL_WEIGHTS, default="label",
@@ -302,6 +305,12 @@ def main():
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    if args.event_aux and (args.rnn != "gru" or not args.d_in or args.loss != "mse" or args.micro_batch
+                           or args.aux or args.feat_kd_dim or args.hist_bins or args.dropout or args.freeze
+                           or args.train_on_valid or args.no_train_data or args.dens_drop or args.aug_noise
+                           or args.aug_scale or args.aug_shift or args.aug_group_drop or args.online_teacher):
+        ap.error("--event-aux requires train-only GRU MSE with an input projection, without other auxiliary "
+                 "heads, freezing, microbatching, dropout, input augmentation or online teachers")
     if args.micro_batch < 0 or args.micro_batch > args.batch:
         ap.error("--micro-batch must be between 0 and --batch")
     if args.micro_batch and (args.rnn != "mingru" or args.loss != "mse" or args.amp != "none"
@@ -417,6 +426,12 @@ def main():
     else:
         fit_feature_stats(model, train, tr_idx[:48], device)
     kd, kd_meta = None, {}
+    event, event_meta = None, {}
+    if args.event_aux:
+        axes, fit = fit_event_axes(train, tr_idx)
+        with torch.random.fork_rng(devices=[]):
+            event = EventAux(cfg.hidden).to(device)
+        event_meta = {"event_aux": {"axes": axes.tolist(), "fit": fit}}
     if args.feat_kd_dim:
         # the new head draws its initial weights from a fork, so the student's seeded stream is unchanged
         with torch.random.fork_rng(devices=[]):
@@ -435,6 +450,8 @@ def main():
     chunks = math.ceil(T / args.chunk)
     total_steps = args.epochs * batches_per_epoch * chunks
     trained = [p for p in model.parameters() if p.requires_grad] + ([] if kd is None else list(kd.parameters()))
+    if event is not None:
+        trained += list(event.parameters())
     opt = torch.optim.AdamW(trained, lr=args.lr, weight_decay=args.wd, betas=(0.9, 0.99))
     warm = max(1, int(total_steps * args.warmup_frac))
     sched = torch.optim.lr_scheduler.LambdaLR(
@@ -442,10 +459,12 @@ def main():
     ema_model = copy.deepcopy(model).eval() if args.weight_ema else None
     if kd is not None:
         kd.attach(model)   # after the EMA copy, which would otherwise copy the hook
+    if event is not None:
+        event.attach(model)
     amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16}.get(args.amp)
 
     meta = dict(args=vars(args), config=json.loads(cfg.to_json()), params=n_params, git=git_sha(),
-                n_train=int(n_seq), holdout=ho_idx.tolist()[:10], **kd_meta)
+                n_train=int(n_seq), holdout=ho_idx.tolist()[:10], **kd_meta, **event_meta)
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     log = open(out / "log.jsonl", "a")
     print(f"{args.name}: {n_params} params, {n_seq} train seqs, {total_steps} steps", flush=True)
@@ -469,6 +488,7 @@ def main():
         run_loss = 0.0
         n_loss = 0
         run_kd = 0.0
+        run_event = 0.0
         # one prefetcher per split, interleaved in a random order
         per_split = {}
         for j in order:
@@ -527,6 +547,15 @@ def main():
                     tgt_all, weight_y = distillation_targets(packet, y, al, args.distill_weight)
                     if kept is not None and weight_y is not None:
                         weight_y = weight_y * kept[..., None]
+            if event is not None:
+                labels = event_labels(x, axes)
+                if event.weight is None:
+                    event.calibrate(model, x, labels, args.chunk, weighted_mse, y,
+                                    rw[..., None] if use_p else None, tgt_all if has_t else None,
+                                    weight_y, amp_dtype)
+                    meta["event_aux"]["calibration"] = event.calibration
+                    (out / "meta.json").write_text(json.dumps(meta, indent=1))
+                    print(f"event auxiliary calibration: {json.dumps(event.calibration)}", flush=True)
             state = None
             for s in range(0, T, args.chunk):
                 xc, yc = x[:, s:s + args.chunk], y[:, s:s + args.chunk]
@@ -580,10 +609,16 @@ def main():
                             ys = y[:, j.clamp(0, T - 1)]
                             aux_losses.append(weighted_mse(aux[..., 2 * k:2 * k + 2], ys, ok.expand(len(ys), -1, 1)))
                         loss = loss + args.aux_weight * torch.stack(aux_losses).mean()
+                    if event is not None:
+                        event_loss = event.loss(labels[:, s + lo:s + args.chunk], lo)
+                        loss = loss + event.weight * event_loss
+                        run_event += event_loss.item()
                     loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.clip)
                 if kd is not None:
                     torch.nn.utils.clip_grad_norm_(kd.parameters(), args.clip)
+                if event is not None:
+                    torch.nn.utils.clip_grad_norm_(event.parameters(), args.clip)
                 opt.step()
                 sched.step()
                 step += 1
@@ -606,6 +641,8 @@ def main():
             rec["teacher"] = schedule[epoch]
         if kd is not None:
             rec["feat_kd_loss"] = run_kd / max(1, n_loss)
+        if event is not None:
+            rec.update(event_aux_loss=run_event / max(1, n_loss), event_aux_weight=event.weight)
         if (epoch + 1) % args.eval_every == 0 or epoch == args.epochs - 1:
             for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):
                 vidx = np.arange(valid.n) if not args.eval_valid else np.arange(args.eval_valid)
