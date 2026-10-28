@@ -873,7 +873,20 @@ stage.
 Weight soup of the two A fine-tunes (seeds 0 and 1, one base): B 0.68384 / holdout 0.67096, equal to the
 better single; fine-tunes from one base at lr 3e-4 are too close for a soup to matter. Seeds 1 and 2 of the
 base and of its all-valid fine-tune (gru128_ens6_e6_s{1,2}, gru128_ens6_ftall_s{1,2}) are queued to measure
-public seed noise before any paired public comparison. Any gain has to come from features or structure that predict when and which way the book
+public seed noise before any paired public comparison.
+Seeds (scripts/holdout_eval.py), B / train holdout: base s0 0.68236 / 0.67076, s1 0.68202 / 0.67063, s2
+0.68169 / 0.67101 (B spread 0.0007); all-valid fine-tunes (B in-sample) s0 0.69379 / 0.67062, s1 0.69451 /
+0.67165, s2 0.69458 / 0.67185.
+
+Experiments 1-2 (Sol's implementation, research/event-supervision-mixup, cherry-picked as f1b961d and
+b7076dc; 86 related tests pass, full suite 384 passed in Sol's worktree; flags off reproduce a byte-identical
+checkpoint). Runs, all seed 0, judged with scripts/holdout_eval.py:
+- event_aux_s0 vs event_control_s0: init gru128_ens6_e6, 2 epochs, lr 3e-4, batch 64, target 0.5 ENS6 + 0.5
+  labels, with or without --event-aux. Prediction B 0..+0.001 over the control.
+- seq_mixup_s0 vs seq_mixup_control_s0: the gru128_ens6_e6 recipe from scratch, with or without --seq-mixup.
+  Prediction B -0.003..+0.003, central 0.
+Gate (Sol's): B >= control + 0.001, neither target worse, train holdout no worse than -0.0005; then a second
+seed before any public test. Any gain has to come from features or structure that predict when and which way the book
 breaks; distillation tweaks cannot add that.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
