@@ -1002,7 +1002,38 @@ Dropout is zero in both runs; core-only dropout scope is a future-policy questio
 
 Row-clock control completed successfully: **B 0.68106 / train holdout 0.66934**, runtime 11m44s,
 peak host memory reported by systemd as 12.9G. It is only +0.00017 B versus the matched LA16 reference, so does not qualify
-standalone. Event-clock result and the predeclared A-only blend comparison remain pending.
+standalone. The event-clock result and predeclared blend comparison then completed as follows.
+
+Final outcome: event model **B 0.68107 / train holdout 0.66986**, runtime 21m09s. Independent FP32
+moments reproduce row/event B 0.68105760 / 0.68106646; event-minus-row +0.00000886, chain-bootstrap
+95% [-0.000636, +0.000850]. Both are only about +0.00017 versus matched LA16, with intervals crossing
+zero: neither passes the secondary research criterion. Mean within-class3 B: matched LA16 0.42802,
+ENS6 student 0.42881, row 0.42710, event 0.42621; the hard class gets worse.
+
+A selects 25% candidate + 75% ENS6 student for both: row blend B 0.68246972 (+0.00010728, CI
+[-0.00013469, +0.00030296]); event blend 0.68246739 (+0.00010495, CI [-0.00003888, +0.00024603]).
+Excluding A-linked B chains leaves +0.000111/+0.000120. Predictions correlate ~0.9966 with ENS6 and
+0.9979 with each other. Both miss 0.68436. Blend holdout is skipped because B fails; individual
+holdout did run. Report/moments: runs/probes/instrument_blends_s0.{json,npz}. Stop this architecture
+trial: no second seed, ENS6-target follow-up, fine-tune, export implementation or public submission.
+
+Follow-up `scripts/state_intervention.py` (bfd2ac4) holds both GRU states on current transition types
+while always updating real feature history; controls use A-only fixed random hold rates, not future
+per-sequence counts. 64 A sequences select the unmodified baseline. On 256 B sequences, suppressing
+i1-only / i0-volume-trade-without-price / i0-price updates changes WP -0.001907 / -0.084308 / -0.024855;
+random controls -0.001684 / -0.036504 / -0.008564 at broadly similar B rates. Every nonempty hold also
+hurts 256 train-holdout sequences, though rate matching is less close across periods. There are zero
+all-112-inputs-unchanged rows in the sampled data, so the all-quiet intervention has no coverage.
+These are hierarchical row buckets and all state updates are held; other inputs may change on those
+rows too. This locates sensitive transitions, not isolated feature causation or a causal prediction
+ceiling. It rejects treating non-price updates as disposable noise, not all alternative encoders.
+
+B subset baseline 0.698346 is NOT a full-B improvement (sample composition); compare paired changes
+only. Artifact runs/probes/state_intervention_v1.{json,npz}, 42.7s evaluation, A-selected screen fails.
+17 new tests; full suite 446 passed, two existing warnings. Initial suite found TF32 test-order
+sensitivity; test now matches the CLI's explicit FP32 settings, with no relaxed tolerances. No
+candidate provides a reliable improvement. Next unresolved direction: exact joint-lattice/target or
+nonlinear input representation, not another clock-frequency sweep.
 
 ## Prior art (checked 2026-10-27)
 

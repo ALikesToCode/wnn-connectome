@@ -11,11 +11,12 @@ seed-noise distribution, and the public/private relationship is unknown.
 The first executed direction is a gradient-allocation and intermediate-representation audit. Both
 have now run. Neither found a material correction worth deploying. Do not turn their negative
 results into a universal causal ceiling, or spend another broad loss/readout sweep on these recipes.
-The next discriminator is recurrent-state dynamics: distinguish useful innovation memory, elapsed
-quiet time, and cross-instrument processing. The controlled instrument-memory architecture below is
-now implemented and verified. Rather than infer memory utility from off-distribution state resets,
-test its event clock against an otherwise identical row-clock model. Cancellation was requested for
-the still-pending read-only architecture audit; no unreturned conclusions were used.
+The controlled instrument-memory architecture, matched clock comparison, and follow-up state-hold
+probe are now complete. Neither the new models nor their A-selected blends pass the advancement
+criteria; the state-hold probe selects the unmodified baseline on A. Stop this specific clock/branch
+experiment: no additional seed, fine-tune, export work or submission is justified. The next unresolved
+route is input/target representation, not another update-frequency tweak. Cancellation was requested
+for the old pending read-only architecture audit; no unreturned conclusions were used.
 
 ## What the actual baseline computes
 
@@ -244,29 +245,89 @@ The dropout observation is a future configuration-contract issue, not a current-
 dropout is zero here; the option presently regularizes the shared core, not private branches.
 Do not block a potentially valid core-only regularization policy just to turn a review note into a
 fix. If nonzero dropout is tested later, specify its scope and add coverage explicitly.
-A state-freezing probe remains an option if both models fail, but held-state counterfactuals are
-out of the trained distribution; rate-matched disruption controls are necessary, and GPU runtime
-has not been measured. Zero additional training does not mean negligible execution cost.
+A state-freezing probe was proposed as a follow-up, with the caveat that held-state counterfactuals
+are out of the trained distribution and need rate-matched disruption controls. Runtime was initially
+unmeasured; its completed results and measured cost are recorded below.
+
+## Completed trial and state-intervention results
+
+Both six-epoch runs completed successfully. Evaluate final checkpoints in FP32 with TF32 disabled;
+tiny last-decimal differences from the training log are numerical, not different checkpoint choices.
+Full-validation moments and fixed-grid comparison: `runs/probes/instrument_blends_s0.{json,npz}`.
+The extraction uses `scripts.student_anatomy.extract` on the four named checkpoints, followed by
+`blend`/`score` for the preregistered five convex weights; chain intervals use `scripts.layer_probe.bootstrap`.
+
+| Final model | B | Train-holdout P3 | Mean within-class-3 B |
+|---|---:|---:|---:|
+| Matched LA16 GRU128 | 0.6808882 | not re-evaluated in this comparison | 0.42802 |
+| Existing ENS6 GRU128 | 0.6823624 | 0.67076 | 0.42881 |
+| Private memories, row clock | 0.6810576 | 0.66934 | 0.42710 |
+| Private memories, event clock | 0.6810665 | 0.66986 | 0.42621 |
+
+Event minus row B is **+0.0000089**, chain-bootstrap 95% **[-0.000636, +0.000850]**. Against the
+matched LA16 reference, row/event gain only +0.000169/+0.000178, both intervals cross zero. Neither
+passes the secondary +0.002 research criterion. Hard-class scores get worse, not better.
+
+A selects 25% new model + 75% existing ENS6 student for both candidates:
+
+| Blend | B | Gain vs ENS6 student | Chain-bootstrap 95% interval |
+|---|---:|---:|---|
+| Row-memory blend | 0.6824697 | +0.0001073 | [-0.0001347, +0.0003030] |
+| Event-memory blend | 0.6824674 | +0.0001050 | [-0.0000389, +0.0002460] |
+
+Removing B chains linked to A leaves gains +0.000111/+0.000120. Both miss the original 0.68436 gate.
+The new predictions correlate 0.9966 with ENS6 and 0.9979 with one another, so this trial provides
+little useful diversity. Blend holdout evaluation is deliberately skipped because the B gate fails;
+individual holdout evaluations did run. No production model is changed.
+
+### Follow-up: selectively freeze recurrent updates
+
+Implemented `scripts/state_intervention.py`, tested and run on the frozen ENS6 student. Feature
+state advances exactly on every row; both GRU hidden states may be held according to CURRENT input
+changes. First row always initializes. Transition kinds are hierarchical: i0 price; otherwise i0
+volume/trade; otherwise i1; otherwise extra-only; otherwise all-quiet. Holding a bucket suppresses
+ALL recurrent updates on those rows, not only the named feature channels. Other groups can change
+concurrently, so this is row-type sensitivity, not a feature-specific causal attribution.
+
+Four transition-hold modes versus four random controls. Random rates come only from 64 A sequences,
+with deterministic per-sequence uniform draws independent of inputs/labels; matching is in expectation,
+not by noncausal future counts. A alone selects the best real intervention, including doing nothing.
+Evaluate all modes diagnostically on 256 B and 256 train-holdout sequences, with chain intervals.
+The selected mode is **unmodified baseline**. No intervention passes the screening gate.
+
+| Suppressed update rows | B paired score change | Random-control change | Actual/random held fraction on B |
+|---|---:|---:|---|
+| i1 changes without any i0 change | -0.001907 | -0.001684 | 7.63% / 8.37% |
+| i0 volume/trade changes without i0 price change | -0.084308 | -0.036504 | 63.14% / 62.83% |
+| i0 price changes | -0.024855 | -0.008564 | 29.02% / 28.52% |
+| All 112 inputs unchanged | no such rows in samples | no holds | 0% / 0% |
+
+Every nonempty intervention also hurts the train holdout. Its rates differ more from A, so random
+rate matching there is imperfect and cannot isolate group effects as cleanly. The largest B damage
+comes from withholding updates on non-price i0-change rows, beyond the similarly frequent random
+control. This rejects the simple idea that those updates are disposable noise. It does not prove
+that a different trained representation cannot help. In particular, the earlier word 'quiet' did
+NOT mean that all inputs were unchanged; volume and other channels still deliver new information.
+
+The B subset baseline is 0.698346 and the holdout subset baseline 0.672787. These are sample-composition
+scores, **not new full-B improvements**; only paired differences within the same sample are compared.
+Artifact: `runs/probes/state_intervention_v1.{json,npz}`, 42.7 seconds for inference/evaluation after
+rate fitting. Reproduce with `python -m scripts.state_intervention --run gru128_ens6_e6 --sequences 256
+--fit-sequences 64 --batch 32 --out <NEW_REPORT_PATH>`. This out-of-training-distribution diagnostic is
+not a submission and does not establish a causal Bayes limit.
 
 ## Remaining option order
 
-1. **State/innovation intervention, then a selective structural redesign.** Measure the effect of
-   keeping or replacing recurrent state at real sequence positions, while preserving the feature
-   state. Compare i0-price, i0-volume/trade and i1 innovations separately; quiet is not no information.
-   A useful effect must exceed a matched disruption control and repeat across independent sequence
-   groups. Gate saturation or short sensitivity alone does not prove needed information is missing.
-   A dual-clock or per-instrument branch is a candidate only if this supplies evidence; the old
-   i0-clocked branch added after a mixed first GRU is not a comprehensive test, but its failure matters.
-2. **Exact joint-lattice head as a bounded structural experiment.** Rebuild the missing tick/support
+1. **Exact joint-lattice head as a bounded structural experiment.** Rebuild the missing tick/support
    audit first. Compare joint versus independent exact-lattice distributions with equal inputs,
    parameter budgets and regularization. Current generic marginal histograms already failed; a
    distribution does not add information by itself. The head must help hard-class tail direction,
    not merely likelihood, zero-label accuracy or lattice rounding.
-3. **Recover nonlinear structure from mixture coordinates.** Verify identifiability and held-sequence
+2. **Recover nonlinear structure from mixture coordinates.** Verify identifiability and held-sequence
    stability before guessing queues or symmetries. Linear unmixing alone is already spanned by the
    input projection. Compare any recovered nonlinear features with PCA/random-rotation and equal-
    capacity raw-feature controls; require residual predictive value, not just reconstruction quality.
-4. **Cheap recurrent capacity with a proven signal benefit.** Factorized/diagonal/selective recurrences
+3. **Cheap recurrent capacity with a proven signal benefit.** Factorized/diagonal/selective recurrences
    may change the CPU trade-off, but GRU256's over-budget timing is not a proof all bigger states are
    impossible. Conversely, faster kernels are not accuracy gains, and minGRU/time-constant variants
    already failed. Benchmark actual single-row CPU cost before a long training investment.
@@ -319,7 +380,11 @@ No external dataset was downloaded or used, and no paid Alexandria execution occ
 
 ## Verification and scope
 
-22 new diagnostic tests pass. Full suite: **409 passed**, two existing warnings (non-writable
-NumPy input in metric scoring; LightGBM sliced-array copying), 193 s under `blade-testlock` with
-two CPU compute threads. New files pass project lint. Production training, export and submission
-code were not modified; no new submission was made; no remote was pushed.
+Latest full suite: **446 passed**, two existing warnings (non-writable NumPy input in metric scoring;
+LightGBM sliced-array copying), 190 s under `blade-testlock` with two CPU compute threads. New state
+probe adds 17 tests. An initial full-suite run exposed test-order-dependent TF32 settings in its CUDA
+parity test: the test now explicitly matches the CLI's TF32-disabled evaluation and restores prior
+settings. No numerical tolerance was relaxed; the complete rerun passes. New diagnostic files pass lint.
+The opt-in instrument-memory model/train flags and export rejection are committed; default behavior
+and existing checkpoint compatibility are tested. No old checkpoint or submission was overwritten,
+no candidate was submitted, and nothing was pushed.
