@@ -27,6 +27,7 @@ score (0.617052) exactly.
 | 2026-10-28 | lstm128_kd12_ftall_e8_ro (8-epoch all-valid fine-tune + readout) | | (A analog 0.68076) | 0.66001 | 37m36s |
 | 2026-10-28 | gru128_ens6e6 (GRU128 student of the ENS6 causal ensemble, train only) | 0.68938 | 0.68236 | 0.66162 | 24m31s |
 | 2026-10-28 | gru128_ens6_ftall (gru128_ens6e6 fine-tuned on all valid, ENS6 alpha 0.5, no head) | | (A analog 0.68376) | **0.66404** | 24m51s |
+| 2026-10-28 | gru128_ens6_ftall_s1 (seed 1 of the row above, base and fine-tune) | | (in-sample 0.69451) | 0.66403 | 25m16s |
 
 Takeaways:
 - Row weighting by P(is_scored) moved the leaderboard 3.5x more than validation
@@ -946,7 +947,8 @@ Local (all-valid fine-tunes, so B is in-sample): base B 0.68236 / 0.68202 / 0.68
 fine-tune B 0.69379 / 0.69451 / 0.69458; train holdout 0.67062 / 0.67165 / 0.67185.
 1. `gru128_ens6_ftall_s1` (seed 1 base and fine-tune): submitted with the last 2026-10-28 slot.
 2. `gru128_ens6_ftall_s2` (seed 2): first slot of 2026-10-29.
-Prediction: each within 0.66404 +- 0.0015. Decision: the range over seeds 0-2 is the public noise for
+Prediction: each within 0.66404 +- 0.0015. Outcome: seed 1 scored 0.66403 (25m16s), 0.00001 below seed 0, although its
+train holdout is +0.001 higher: holdout differences of that size do not show up on public. Decision: the range over seeds 0-2 is the public noise for
 single-seed comparisons; a later recipe change needs a paired mean gain of at least twice that range (and at
 least 0.0015) over three seeds before it replaces this recipe. Further 2026-10-29 slots stay empty unless
 a newer plan section adds candidates.
