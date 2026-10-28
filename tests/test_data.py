@@ -41,3 +41,14 @@ def test_abandoned_prefetchers_do_not_break_later_ones():
     gc.collect()
     got = [t[0].numpy().copy() for t in Prefetcher(valid, [np.arange(4), np.arange(4, 8)], reuse=True)]
     np.testing.assert_array_equal(got[1], valid.batch(np.arange(4, 8))[0])
+
+
+def test_train_folds_partition_the_non_holdout_sequences():
+    from connectome.data import holdout_split, train_folds
+    tr, ho = holdout_split(500, 40, seed=0)
+    folds = train_folds(500, 4, n_hold=40)
+    np.testing.assert_array_equal(np.sort(np.concatenate(folds)), tr)
+    assert not np.intersect1d(np.concatenate(folds), ho).size
+    assert max(len(f) for f in folds) - min(len(f) for f in folds) <= 1
+    for a, b in zip(folds, train_folds(500, 4, n_hold=40)):
+        np.testing.assert_array_equal(a, b)

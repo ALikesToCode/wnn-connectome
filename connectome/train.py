@@ -16,7 +16,15 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from connectome.data import ROOT, WARMUP, Prefetcher, Split, T, holdout_split
+from connectome.data import (
+    ROOT,
+    WARMUP,
+    Prefetcher,
+    Split,
+    T,
+    holdout_split,
+    train_folds,
+)
 from connectome.metric import evaluate
 from connectome.min_gru import validate_min_gru_tau
 from connectome.model import ModelConfig, SeqModel
@@ -240,6 +248,8 @@ def main():
     ap.add_argument("--max-train", type=int, default=0, help="limit training sequences (quick runs)")
     ap.add_argument("--bag-frac", type=float, default=0.0, help="train on a random fraction of train sequences")
     ap.add_argument("--bag-seed", type=int, default=0)
+    ap.add_argument("--folds", type=int, default=0, help="cross-fitting: split train into this many folds")
+    ap.add_argument("--fold", type=int, default=0, help="with --folds, leave this fold out of training")
     ap.add_argument("--eval-every", type=int, default=1)
     ap.add_argument("--eval-valid", type=int, default=0, help="valid sequences per epoch eval (0 = all)")
     ap.add_argument("--amp", default="none", help="none | bf16 | fp16")
@@ -334,6 +344,8 @@ def main():
     if args.bag_frac:
         rb = np.random.default_rng(1000 + args.bag_seed)
         tr_idx = np.sort(rb.choice(tr_idx, int(len(tr_idx) * args.bag_frac), replace=False))
+    if args.folds:      # merge the fold models with scripts/oof_teacher.py
+        tr_idx = np.setdiff1d(tr_idx, train_folds(train.n, args.folds, args.holdout)[args.fold])
     sources = [] if args.no_train_data else [(train, tr_idx)]
     seq_w = np.load(ROOT / "train" / f"{args.seq_weight}_seqw.npy") ** args.seq_weight_pow if args.seq_weight else None
     if args.train_on_valid:

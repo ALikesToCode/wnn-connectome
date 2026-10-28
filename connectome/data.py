@@ -123,6 +123,13 @@ def holdout_split(n: int, n_hold: int, seed: int = 0):
     return np.sort(perm[n_hold:]), np.sort(perm[:n_hold])
 
 
+def train_folds(n_train: int, k: int, n_hold: int = 400):
+    """Disjoint folds of the non-holdout train sequences for cross-fitted teachers, fixed across families."""
+    tr_idx, _ = holdout_split(n_train, n_hold, seed=0)
+    perm = np.random.default_rng(12345).permutation(tr_idx)
+    return [np.sort(perm[f::k]) for f in range(k)]
+
+
 class Prefetcher:
     """Reads the next batches of whole sequences on a background thread into pinned tensors."""
 

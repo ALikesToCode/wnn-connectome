@@ -19,7 +19,15 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from connectome.data import ROOT, WARMUP, Prefetcher, Split, T, holdout_split
+from connectome.data import (
+    ROOT,
+    WARMUP,
+    Prefetcher,
+    Split,
+    T,
+    holdout_split,
+    train_folds,
+)
 from connectome.metric import score
 from connectome.train import RUNS, VALID_B, weighted_mse
 
@@ -103,6 +111,8 @@ def main():
     ap.add_argument("--center", action="store_true",
                     help="training-only non-causal probe: center each convolution's receptive field")
     ap.add_argument("--write-teacher", default="", help="also write data/{train,valid}/<NAME>.npy")
+    ap.add_argument("--folds", type=int, default=0, help="cross-fitting: split train into this many folds")
+    ap.add_argument("--fold", type=int, default=0, help="with --folds, leave this fold out of training")
     args = ap.parse_args()
     mem_frac = float(os.environ.get("CONNECTOME_MEM_FRAC", "0"))
     if mem_frac:
@@ -116,6 +126,8 @@ def main():
 
     train, valid = Split("train", args.p_name), Split("valid", args.p_name)
     tr_idx, _ = holdout_split(train.n, 400, seed=0)
+    if args.folds:      # merge the fold models with scripts/oof_teacher.py
+        tr_idx = np.setdiff1d(tr_idx, train_folds(train.n, args.folds)[args.fold])
     dil = tuple(2 ** i for i in range(args.levels)) * args.stacks
     model = TCN(args.channels, args.kernel, dil, center=args.center, lookahead=args.lookahead).to(dev)
     with torch.no_grad():
