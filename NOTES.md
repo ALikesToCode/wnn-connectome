@@ -795,7 +795,32 @@ shares of the gap), output runs/anatomy.json. ENS6 t0/t1 0.67935 / 0.68659; LA16
 - **Calibration**: a per-bucket affine map fitted on A (position, volatility quintile, row type) changes B
   by -0.0004..+0.0001. Scale and offset are not the problem.
 So the remaining causal error is anticipating moves out of quiet stretches, not memory, regime or
-calibration. Any gain has to come from features or structure that predict when and which way the book
+calibration (caveat from the Sol review: (x0+x11)/2 may not be a physical mid, and quiet rows can still
+carry volume and i1 changes).
+
+### Tick classes (independent review by GPT-6.1 Sol, 2026-10-28; scripts and report in /tmp/sol_connectome)
+
+Both targets of a sequence lie on one sequence-constant lattice with step q in {0.125433, 0.241330,
+0.468536, 0.656868}: four latent classes (assets or normalisation families). Train mix 12.3/11.9/32.9/43.0%,
+valid 21.3/18.5/23.0/37.2%. A small tree router on the 99 warm-up rows recovers the class with 99.79%
+accuracy on valid (causal). Class arrays copied to runs/probes/{train,valid}_tick.npy and
+valid_router_class.npy. Sol also found: A-fitted affine/cubic/oracle-class calibration of ENS6 changes B by
+-0.00007/-0.00002/+0.00016; class-routed selection among the 25 existing students loses 0.00017; no simple
+endpoint formula for the targets; pure `--loss corr` drops row weights (train.py:559-560, unused path).
+ENS6 within-class WP on B (t0; t1 alike), share of metric weight, and LA16 for reference:
+| class (q) | B seqs | weight share | ENS6 | LA16 |
+|---|---|---|---|---|
+| 0 (0.125) | 188 | 0.27 | 0.800 | 0.849 |
+| 1 (0.241) | 188 | 0.17 | 0.774 | 0.833 |
+| 2 (0.469) | 203 | 0.09 | 0.736 | 0.783 |
+| 3 (0.657) | 358 | 0.48 | **0.433** | 0.545 |
+Class 3 is the weak spot and half the metric weight: its within-class WP is ~0.35 below the others, and
+its LA16 gap (0.11) is twice theirs. +0.01 within class 3 is worth roughly +0.005 globally.
+Test (pre-registered): fine-tune gru128_ens6_e6 for 2 epochs at lr 3e-4 on LA16ENS (alpha 1.0), either on all
+train (control gru128_ens6_ft_pool) or resampled from one class only (gru128_ens6_ft_tick{0..3},
+--seq-weight TICK{k}); route each B sequence to its class specialist by the causal router. Prediction: class 3
+specialist +0.005..+0.02 within-class over the control's class 3; routed global B -0.001..+0.004 vs the
+control. Gate: routed B >= control + 0.002. Any gain has to come from features or structure that predict when and which way the book
 breaks; distillation tweaks cannot add that.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
