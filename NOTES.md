@@ -1168,6 +1168,16 @@ and runs/astra4_teacher_20261029. **No measured route to top three**; one new sm
 5. Selection: use public to reject regressions, not to tune; three matched seeds per recipe change; stop new
    hypotheses after 2026-11-10; the Predictorium shake-up (3rd public -> 12th private) argues for robust picks.
 
+Official team rules (wundernn.io/connectome/docs/rules and /timeline, read 2026-10-29 through the MultiLLM
+gateway): teams of up to 5; create, join or merge until **2026-11-01 23:59 UTC**, then never; joining is final
+(no leaving or kicking). On a merge everyone moves into the team whose invite link was opened, which keeps its
+name and leader. Merge budget: all members' submissions so far, failed ones included, must not exceed 5 x days
+since the 2026-09-11 start (255 by Nov 1); ours is ~22. One shared 5-per-day limit, one leaderboard entry, the
+leader alone picks the final submissions ("some" previously scored ones, re-scored on a separate hidden Final
+Dataset), prizes split equally. **"Private sharing between participants is also not allowed"**, so complementarity
+cannot be measured before a merge: before deciding, only public scores and general ideas can be compared, and
+the prediction-correlation check comes after the irreversible join.
+
 Route 2 test, pre-registered before any result (runs/ens6r_pipe; teacher files data/*/G256P.npy, ENS6R.npy):
 three reference six-epoch GRU128 students of ENS6R (seeds 0-2, `gru128_ens6r_e6{,_s1,_s2}`) paired with
 gru128_ens6_e6{,_s1,_s2} (B 0.68236 / 0.68202 / 0.68169), plus the valid-A fine-tune analog of each base
