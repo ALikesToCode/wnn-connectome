@@ -54,6 +54,12 @@ class ModelConfig:
 
     def __post_init__(self):
         validate_min_gru_tau(self.rnn, self.extra.get("min_gru_tau_max", 0))
+        memory = self.extra.get("instrument_memory", 0)
+        if not isinstance(memory, int) or memory < 0:
+            raise ValueError("instrument_memory must be a nonnegative integer")
+        if memory and (self.rnn != "gru" or not self.feat_diff or self.extra.get("event_rnn")
+                       or self.extra.get("drop_cols") or self.extra.get("instrument_clock", "event") not in ("event", "row")):
+            raise ValueError("instrument memory requires GRU, differences, an event/row clock, and no event_rnn/drop_cols")
 
     @property
     def n_feat(self) -> int:
@@ -142,6 +148,13 @@ class SeqModel(nn.Module):
         if ev_h:
             self.ev_rnn = nn.GRU(cfg.hidden, ev_h, batch_first=True)
             width += ev_h
+        memory = cfg.extra.get("instrument_memory", 0)
+        if memory:
+            # Each branch sees one instrument's 52 raw values and 52 first differences,
+            # before the shared input projection. The ordinary row clock remains active.
+            self.instrument_in = nn.ModuleList([nn.Linear(104, memory) for _ in range(2)])
+            self.instrument_rnns = nn.ModuleList([nn.GRU(memory, memory, batch_first=True) for _ in range(2)])
+            width += 3 * memory  # two private states and their elementwise cross-instrument interaction
         if cfg.head_hidden:
             self.head1 = nn.Linear(width, cfg.head_hidden)
             self.head2 = nn.Linear(cfg.head_hidden, 2)
@@ -255,14 +268,16 @@ class SeqModel(nn.Module):
     # ---- forward over a chunk ---------------------------------------------------
     def forward(self, x: torch.Tensor, state=None):
         """x: (B, T, 112). state = (feature state, [rnn states]) or None at sequence start."""
-        n_states = len(self.rnns) + int(hasattr(self, "ev_rnn"))
-        if state is None:
+        n_states = len(self.rnns) + int(hasattr(self, "ev_rnn")) + 2 * int(hasattr(self, "instrument_rnns"))
+        fresh = state is None
+        if fresh:
             fstate, hs = self.init_feat_state(x[:, 0]), [None] * n_states
         else:
             fstate, hs = state
         x_prev = fstate[0]
         f, fstate = self.features(x, fstate)
         u = (f - self.feat_mean) / self.feat_std
+        raw_u = u
         drop = float(self.cfg.extra.get("dropout", 0.0)) if self.training else 0.0
         if self.cfg.d_in:
             projected = self.inp(u)
@@ -286,6 +301,23 @@ class SeqModel(nn.Module):
             he, h_ev = event_scan(self.ev_rnn, first, ev, hs[-1])
             new_hs.append(h_ev)
             u = torch.cat([u, he], -1)
+        if hasattr(self, "instrument_rnns"):
+            prev = torch.cat([x_prev.unsqueeze(1), x[:, :-1]], dim=1)
+            memories = []
+            for k, (encoder, rnn) in enumerate(zip(self.instrument_in, self.instrument_rnns)):
+                a, b = 52 * k, 52 * (k + 1)
+                own = torch.cat([raw_u[..., a:b], raw_u[..., 112 + a:112 + b]], -1)
+                inp = F.silu(encoder(own))
+                if self.cfg.extra.get("instrument_clock", "event") == "event":
+                    ev = (x[..., a:b] != prev[..., a:b]).any(-1)
+                    if fresh:
+                        ev[:, 0] = True
+                    he, h = event_scan(rnn, inp, ev, hs[len(self.rnns) + k])
+                else:
+                    he, h = rnn(inp, hs[len(self.rnns) + k])
+                memories.append(he)
+                new_hs.append(h)
+            u = torch.cat([u, *memories, memories[0] * memories[1]], -1)
         if self.cfg.head_hidden:
             y = self.head2(act(self.cfg.head_act, self.head1(u)))
         else:

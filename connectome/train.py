@@ -233,6 +233,10 @@ def main():
     ap.add_argument("--events", action="store_true", help="per-group change flags, log age since change, change rates")
     ap.add_argument("--anchor", action="store_true", help="add x minus its expanding within-sequence mean")
     ap.add_argument("--event-rnn", type=int, default=0, help="hidden size of a GRU branch stepped only on i0 price events")
+    ap.add_argument("--instrument-memory", type=int, default=0,
+                    help="width of each independent instrument GRU on its own raw values and differences")
+    ap.add_argument("--instrument-clock", choices=("event", "row"), default="event",
+                    help="step instrument memory on any own-group change, or every row as a matched control")
     ap.add_argument("--fe-xs", action="store_true", help="per-group mean, std, min, max across columns")
     ap.add_argument("--fe-vol", action="store_true", help="per-group log EMA of squared changes (realized volatility)")
     ap.add_argument("--fe-evd", action="store_true",
@@ -316,6 +320,10 @@ def main():
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    if (args.instrument_memory < 0 or (not args.instrument_memory and args.instrument_clock != "event")
+            or (args.instrument_memory and (args.rnn != "gru" or args.no_diff or args.event_rnn or args.drop_cols))):
+        ap.error("--instrument-memory needs GRU with differences, no --event-rnn/--drop-cols; "
+                 "--instrument-clock requires a positive memory width")
     if args.seq_mixup and (args.loss != "mse" or args.distill_weight != "label" or args.micro_batch
                            or args.event_aux or args.aux or args.feat_kd_dim or args.hist_bins or args.online_teacher
                            or args.dens_drop or args.aug_noise or args.aug_scale or args.aug_shift
@@ -408,7 +416,9 @@ def main():
         layers=args.layers, residual=args.residual, head_hidden=args.head_hidden,
         extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
                                  ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
-                                 ("event_rnn", args.event_rnn), ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
+                                 ("event_rnn", args.event_rnn), ("instrument_memory", args.instrument_memory),
+                                 ("instrument_clock", args.instrument_clock if args.instrument_memory else ""),
+                                 ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
                                  ("fe_evd", args.fe_evd), ("fe_ext", args.fe_ext), ("fe_ofi", args.fe_ofi),
                                  ("book_encoder", args.book_encoder), ("hist_bins", args.hist_bins),
                                  ("hist_readout", args.hist_readout), ("min_gru_tau_max", args.min_gru_tau_max))
