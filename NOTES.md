@@ -820,7 +820,18 @@ Test (pre-registered): fine-tune gru128_ens6_e6 for 2 epochs at lr 3e-4 on LA16E
 train (control gru128_ens6_ft_pool) or resampled from one class only (gru128_ens6_ft_tick{0..3},
 --seq-weight TICK{k}); route each B sequence to its class specialist by the causal router. Prediction: class 3
 specialist +0.005..+0.02 within-class over the control's class 3; routed global B -0.001..+0.004 vs the
-control. Gate: routed B >= control + 0.002. Any gain has to come from features or structure that predict when and which way the book
+control. Gate: routed B >= control + 0.002.
+Outcome (04:52 UTC, scripts/class_route_eval.py): control gru128_ens6_ft_pool B 0.68272; routed specialists
+B 0.68329 (+0.00057, router 99.79% on B). Within-class, control -> specialist: class 0 0.80615 -> 0.80694,
+class 1 0.77490 -> 0.77632, class 2 0.73438 -> 0.73452, class 3 0.42862 -> **0.42925**. Prediction missed:
+specialising does not move class 3. The pooled GRU already separates the classes; class 3 is hard, not
+under-served.
+Target values per class (60 B sequences, scored rows, in units of q): class 3 t0 is 0 on 37% of rows, -1 on
+33%, -3 on 13%, +1 on 9%; odd multiples dominate in every class (57-71%) and both targets lean negative
+(class 3 means -0.41 / -0.66 q). corr(t0, t1) on scored rows is strongly negative: -0.62 / -0.70 / -0.85 /
+-0.90 for classes 0-3. Scored rows per sequence: 2253 / 1581 / 620 / 2589. Consistent with t0 and t1 being
+opposite-side outcomes that include a spread-like cost (e.g. future price vs current ask, current bid vs
+future price), not yet verified. Any gain has to come from features or structure that predict when and which way the book
 breaks; distillation tweaks cannot add that.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
