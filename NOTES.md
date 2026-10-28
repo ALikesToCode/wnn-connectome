@@ -719,6 +719,13 @@ Running (runs/oof_round): four LA16 TCN fold teachers (runs/tcn_la16_f4_{0..3}, 
 the reference six-epoch GRU128 student gru128_la16oof_e6. Control: gru128_la16a1_e6 0.68797 / B 0.68089 (seed 1
 0.68778 / 0.68104). Gate +0.002 B. If it passes, the next step is an out-of-fold ensemble teacher (fold
 students trained on LA16OOF, merged the same way) instead of ENS v2 from in-sample members.
+LA16OOF merged 02:23 UTC (runs/oof_LA16OOF.json). TCN fold memorization is small: in-sample minus out-of-fold
+score on 200 sequences per fold +0.00264 / +0.00224 / +0.00396 / +0.00228, mean **+0.0028**, about 1/6 of the
+label-trained GRU128's +0.0165. Fold teachers (75% of train) score B 0.7401-0.7415 vs tcn_la16 0.7427. The
+chain's students are pure distillation (alpha 1.0) from this teacher family, so in-sample targets inflate them
+by at most ~0.003, and the 75%-data fold models lose ~0.0015 in exchange. Prediction for gru128_la16oof_e6,
+written before it finished: B within -0.001..+0.001 of 0.68089, below the gate. If so, memorization explains
+why label-trained students lose to distilled ones, not why the distilled chain plateaus.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
 ~4x a GRU128 per row on the scorer.
