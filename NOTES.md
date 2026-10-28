@@ -23,6 +23,8 @@ score (0.617052) exactly.
 | 2026-10-27 | gru128_kd12fin_y_ft (train T12 + all valid labels, then valid fine-tune) | 0.71178* | 0.70603* | 0.65858 | 24m22s |
 | 2026-10-27 | gru128_kd12fin_y_s1_ft (seed replicate of the row above) | | | 0.65972 | 24m11s |
 | 2026-10-27 | lstm128_kd12fin_y_ft (LSTM version of gru128_kd12fin_y_ft) | | | 0.65826 | 33m51s |
+| 2026-10-28 | lstm128_kd12_ftall_ro (lstm128_kd12_ftall + all-valid readout) | | (A analog 0.68064) | 0.65999 | 37m51s |
+| 2026-10-28 | lstm128_kd12_ftall_e8_ro (8-epoch all-valid fine-tune + readout) | | (A analog 0.68076) | 0.66001 | 37m36s |
 
 Takeaways:
 - Row weighting by P(is_scored) moved the leaderboard 3.5x more than validation
@@ -752,6 +754,14 @@ Decision rule once slots 1-2 score:
 Log: 00:05 UTC check: 0/5 used, nothing scoring, all earlier scores already recorded. Submitted slot 1
 `lstm128_kd12_ftall_ro` (1EYOBCTI, 00:05 UTC) and slot 2 `lstm128_kd12_ftall_e8_ro` (0PNTXMXH, 00:06 UTC);
 both scoring (2/5 today). Slots 3-5 wait for their scores and the decision rule.
+Outcome (00:50 UTC check): slot 1 0.65999 (37m51s), below the 0.6615-0.6640 prediction and -0.00005 vs
+lstm128_kd12_ftall (0.66004): the readout head does NOT transfer to the leaderboard (local +0.0015 on B was
+period calibration that did not carry over, or is within noise). Slot 2 0.66001 (37m36s): +0.00002 vs slot 1,
+below the +0.001 threshold, so longer valid adaptation does not help either. The head also costs ~2.3 min of
+scorer time. Rule "slot 1 < 0.6610": skip slot 3 and every readout; submitted slot 4 `gru128_ens6e6`
+(1P3BPVKQ, 00:50 UTC) and slot 5 WITHOUT the head, `gru128_ens6_ftall` (2DL2AEHK, 00:51 UTC); 4/5 used.
+Slot 4 vs lstm128_kd12 (0.65671) tests distillation-family transfer; slot 5 vs slot 4 tests valid fine-tuning
+on the new student (+0.0033 for the LSTM on 2026-10-27).
 
 ## Submission plan, 2026-10-27 UTC
 
