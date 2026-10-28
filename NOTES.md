@@ -726,6 +726,13 @@ chain's students are pure distillation (alpha 1.0) from this teacher family, so 
 by at most ~0.003, and the 75%-data fold models lose ~0.0015 in exchange. Prediction for gru128_la16oof_e6,
 written before it finished: B within -0.001..+0.001 of 0.68089, below the gate. If so, memorization explains
 why label-trained students lose to distilled ones, not why the distilled chain plateaus.
+Outcome (02:33 UTC): gru128_la16oof_e6 **0.68811 / B 0.68112**, +0.00023 B over gru128_la16a1_e6 and +0.00008
+over its seed 1: inside the prediction, below the gate. Cross-fitting the teacher is not a lever. The S1OOF step
+(runs/oof_round/ens_oof.sh) is cancelled: on train it would be one fold student per sequence, i.e. born-again
+distillation from a single student, which already gave nothing. The four fold students
+(gru128_la16oof_f4_{0..3}) are kept for out-of-fold diagnostics. Distilled students sit at the teacher's
+causal limit; the next gain has to come from a better teacher or new information in the inputs, not from
+cleaner targets of the same teacher.
 GRU256 members finished: gru256_la16_e6 0.68878 / B 0.68166 and gru256_la16ens_e6 0.68979 / **B 0.68328**,
 a single model above the ENS6 ensemble (0.68297); capacity helps once targets are smooth, but a GRU256 costs
 ~4x a GRU128 per row on the scorer.
