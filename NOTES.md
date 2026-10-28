@@ -918,6 +918,42 @@ seed spread) and +0.0010 holdout. Below the gate; a possible robustness gain, no
 The machine rebooted at ~07:30 UTC: /tmp was wiped, so /tmp/sol_connectome (Sol's three reports and probe
 scripts) is gone; the numbers quoted in these notes are what survives. Queue workers were restarted.
 
+## Bottleneck audit and layer probes (2026-10-28, executed)
+
+Decision record and source-backed options: [DIAGNOSIS.md](DIAGNOSIS.md). The objective is a prize-winning
+improvement, not preserving the current rank. Existing checkpoints/submission stay unchanged.
+
+Corrections to earlier interpretations: a plateau across tested models, low teacher-imitation loss,
+flat error by sequence position, and failed summary probes do NOT establish a universal causal ceiling
+or prove that no useful memory/representation is missing. Two almost-identical public seeds do not
+establish negligible seed noise. Class metric-weight share is not gradient/update share, nor does a
+within-class correlation change convert exactly to global Pearson by multiplying by that share.
+
+`scripts/gradient_audit.py`: frozen gru128_ens6_e6, 256 sequences each from fitting train, train holdout
+and B; original batch128/chunk1000, windows 0/9000/19000, full prefixes. Class gradients retain the
+original full-batch denominator and reconstruct the complete gradient within relative 8.16e-7 across
+18 checks. Class-3 norm/full-gradient norm spans 0.29-0.95 (not additive shares); no consistent severe
+class conflict. B label-gradient cosine P3 vs exact mask 0.728-0.975, median 0.910. No production gradient
+hits clipping in this frozen replay. Label gradients greatly exceed tiny imitation gradients, but this
+can be noise/calibration, not exploitable signal. No Adam state was saved, so actual historical updates
+are NOT reconstructed. Reports: runs/probes/gradient_{B,trainfit,holdout}_v1.json. No immediate weighting
+fix justified. The known unused pure-correlation path still omits row weights; it is not the MSE plateau.
+
+`scripts/layer_probe.py`: frozen baseline, chain-grouped four-fold fitting, sampled rows with inverse
+inclusion weights, final epoch only; ridge/shrinkage selected inside fit data, never on B. Controls:
+h2 head refit, h1+h2 bypass, input-projection+h2 bypass, equal-width h2+h2^2 nonlinear head. Full B/holdout
+baseline reproduces 0.682362434 / 0.670761995. Fit on 1024 train sequences: B gains all within -0.00010
+and +0.000012, train holdout gains within +/-0.000031. Fit on all A: B gains +0.000332 / +0.000420 /
++0.000564 / +0.000525, every chain-bootstrap interval crosses zero; train holdout worsens -0.000769 /
+-0.001029 / -0.000888 / -0.000692. Excluding B chains linked to A shrinks gains further. No variant meets
+the predeclared +0.002 B / +0.001 versus h2 / holdout >= -0.0005 gate. Do not deploy any of these heads.
+This rejects these frozen readouts, not all end-to-end representations. Reports and coefficients:
+runs/probes/layer_{train,A}_v1.{json,npz}. Next discriminator: state/innovation interventions before a
+selective structural redesign; independent architecture audit still pending at this checkpoint.
+
+New diagnostic tests: 22 pass; full suite 409 pass, two existing warnings. Measurements use CUDA,
+~2.8-3.3 GB peak allocation, two CPU threads and blade-testlock. No production code or schedule change.
+
 ## Prior art (checked 2026-10-27)
 
 - Prophet (facebook/prophet): additive trend + Fourier seasonality + holidays, fit per series offline with Stan.
