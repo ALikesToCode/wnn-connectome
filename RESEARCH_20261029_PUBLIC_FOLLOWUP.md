@@ -1,0 +1,83 @@
+# Public transfer and the next controlled experiment
+
+## Standing before the two October 29 results
+
+At 2026-10-29 04:51 UTC the official leaderboard showed alikestocodes at rank 92/5564 with
+0.66404. Third place was 0.67387: a 0.00983 gap. The seed-2 and train-label submissions
+were still scoring. Three daily slots remain reserved; neither local fit nor a pending
+submission establishes a leaderboard improvement.
+
+The saved final-stage recipes contain a confound: seed 0 uses warmup fraction 0.10,
+whereas seeds 1/2 and the train-label candidate use 0.03. The same difference occurs
+between their A analogs. Other active fine-tune arguments and feature-normalization
+buffers match. The shortened ramp changes total learning-rate exposure by about 7.75%.
+It may affect results, but no matched result yet establishes its contribution. See the
+correction recorded before the public results in NOTES.md.
+
+The next local control is fixed: `ftA_ens6base_ENS6_w003_s0`, initialized from
+`gru128_ens6_e6/last.pt`, with the existing four-epoch valid-A recipe and warmup 0.03.
+Compare it with `ftA_ens6base_ENS6_a0.5_s0` and `ftA_trlab_s0`. Their two contrasts
+separate final-stage warmup from the train-label initializer. Keep the pre-registered
+public advancement threshold of 0.6650; do not reinterpret it after the result.
+
+## What the primary literature supports
+
+[DAIN](https://arxiv.org/html/1902.07892v2) learns input shift, scale and gating for
+nonstationary time series. Its financial GRU experiments benefit from adaptive shift
+and scale, while gating adds no further GRU gain. The method is sensitive to separate
+learning rates for its components. Its window statistics are valid for a forecast at
+the window end; computing statistics over our entire sequence for every row would
+use future inputs and violate this task's causal prediction requirement.
+
+[LOBCAST](https://arxiv.org/html/2308.01915v2) tests order-book classifiers across
+multiple datasets and periods. Strong performance on FI-2010 does not reliably
+transfer to newer data, and engineered stationary features do not consistently beat
+raw inputs. Joint adaptive feature/temporal normalization is promising in that study,
+but its classification datasets and physical book coordinates differ from our masked
+weighted-correlation task with anonymous mixed inputs. These papers motivate a test;
+they do not predict its gain or justify importing external data.
+
+The current model retains all raw inputs and differences, followed by an invertible
+fixed affine normalization. There is no clipping at this stage. Prior EMA deviations,
+expanding means, volatility summaries, global statistics adaptation and affine jitter
+already failed their gates. The remaining hypothesis concerns an explicit scale
+interaction before recurrent compression, not recovery of discarded information.
+
+## One bounded causal-scale test
+
+Only after the official results and the missing warmup control, choose the initializer
+by this fixed rule: use `event_control_s0` with warmup 0.03 only if the public train-label
+score reaches 0.6650 and its matched local contrast improves masked and all-row B without
+a train-holdout loss above 0.0005. Otherwise use `gru128_ens6_e6` with warmup 0.10.
+The ordinary control is the existing A fine-tune of that initializer at that schedule.
+Compare two seed-0 A fine-tunes:
+
+- Both preserve the raw path and its feature-normalization buffers exactly.
+- From the globally normalized current 112 inputs, maintain an EMA mean and one
+  innovation-energy EMA per existing XS_GROUPS block. Fix both rates at 0.01.
+- Initialize mean to the first row and energy to one. At each row update the mean,
+  form innovation `e`, update group energy `v` from mean squared innovation, and use
+  conservative scale `s = sqrt(0.5 + 0.5*v)`.
+- Treatment projects `[e/s, log(s)]`; the equal-size feature control projects
+  `[e, log(s)]`. Both projections have zero-initialized weights and bias and add to
+  the existing input projection before SiLU. Each adds 16,128 parameters.
+- Carry statistics across chunks, reset at sequence starts, and use no future rows.
+
+Before training, verify exact initial baseline parity, full/chunk/row equivalence,
+reset behavior, future-perturbation causality, and checkpoint round trips. Reject
+export until a matching CPU runtime has been implemented and verified.
+
+Use final checkpoints and a common FP32 evaluator. The continuation gate is fixed:
+masked B gain >=0.002 versus the ordinary control and >=0.001 versus the feature
+control; unlinked B gain >=0.001 versus ordinary and positive versus feature control;
+no all-row B, all-row unlinked B or P3-weighted train-holdout loss exceeding 0.0005;
+a positive paired chain-bootstrap lower bound on masked B; neither target loses more
+than 0.0005 versus ordinary. B contains 937 sequences; 826 remain after removing known
+A-chain links. B has been repeatedly reused and is not a fresh confirmation set.
+
+Failure closes this particular test without a horizon sweep, replication, export or
+submission. Passing earns matched-seed confirmation before production qualification.
+Public replacement still requires the pre-registered matched three-seed mean gain,
+at least 0.0015 and at least twice the recorded public variability. All submissions
+also require float32 export parity, an unpacked smoke test and a runtime safely under
+40 minutes alone. No additional public slot is allocated by this research protocol.
