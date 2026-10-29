@@ -14,8 +14,8 @@ results into a universal causal ceiling, or spend another broad loss/readout swe
 The controlled instrument-memory architecture, matched clock comparison, and follow-up state-hold
 probe are now complete. Neither the new models nor their A-selected blends pass the advancement
 criteria; the state-hold probe selects the unmodified baseline on A. Stop this specific clock/branch
-experiment: no additional seed, fine-tune, export work or submission is justified. The next unresolved
-route is input/target representation, not another update-frequency tweak. Cancellation was requested
+experiment: no additional seed, fine-tune, export work or submission is justified. Remaining routes
+include input/target representation and isolated training approximations. Cancellation was requested
 for the old pending read-only architecture audit; no unreturned conclusions were used.
 
 ## Route map to a top-three score (2026-10-29)
@@ -372,6 +372,14 @@ not a submission and does not establish a causal Bayes limit.
    may change the CPU trade-off, but GRU256's over-budget timing is not a proof all bigger states are
    impossible. Conversely, faster kernels are not accuracy gains, and minGRU/time-constant variants
    already failed. Benchmark actual single-row CPU cost before a long training investment.
+4. **Backward-gradient horizon: diagnostic still needed (2026-10-29).** A full ordinary-training audit
+   confirmed stale carried state and selected eight replayed chunks using fitting inputs only. The
+   matched six-epoch replay treatment then lost 0.000178 on B and 0.000055 on masked all-valid; do not
+   advance it. The older 2,000-row-chunk trial halved optimizer updates (3,160 versus 6,320), changed
+   supervised normalization windows, and predates ENS6. It did not isolate cross-boundary gradient
+   reach at a fixed update cadence. Next measure omitted gradients at fixed current-weight states
+   and identical supervised suffixes before deciding on overlapping backward spans. Full evidence,
+   limitations and protocol: [RESEARCH_20261029_STATE.md](RESEARCH_20261029_STATE.md).
 
 Do not repeat generic mixup, an event-prediction auxiliary, a wider GRU, a class-only fine-tune,
 new marginal histogram bins, or static sequence-summary calibration without a genuinely different

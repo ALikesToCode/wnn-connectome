@@ -91,4 +91,82 @@ mixed precision are rejected. Eighteen focused tests pass, including actual CUDA
 trainer loss-row/LR/update parity, refreshed-state use, warmup-only chunks,
 zero-learning-rate null behavior, strict checkpoint loading and ordinary export.
 
-The training comparison and final full-suite verification are pending.
+## Result: do not advance eight-chunk replay
+
+The six-epoch treatment completed under `c434a37` with the specified 227,202
+parameters, 10,207 fitting sequences and 9,480 updates. Arguments match the
+audited control except run name, GPU allocation cap (0.35 versus 0.30), and
+replay length. Source hashes stayed unchanged.
+
+| Final checkpoint | Masked valid | Masked B | All-row valid | All-row train holdout |
+|---|---:|---:|---:|---:|
+| Ordinary control | 0.68938419 | 0.68236166 | 0.51916925 | 0.46066062 |
+| Eight-chunk replay | 0.68932955 | 0.68218319 | 0.51917477 | 0.46090503 |
+| Replay minus control | -0.00005464 | -0.00017846 | +0.00000553 | +0.00024442 |
+
+Both masked-score gates fail. The small all-row improvements do not rescue this
+screen. Do not expand seeds, fine-tune, benchmark or submit this candidate.
+This rejects the specified recipe; it does not prove every state-refresh method
+is ineffective. A reduced diagnostic mismatch is not a generalization gain.
+
+The treatment recorded 650.66 seconds in its training epochs. The audited
+control recorded 221.88 seconds including observer work; the test suite also
+shared resources during part of the treatment. Their ratio is not a clean
+overhead benchmark. Exact metadata differences, metrics, checkpoint hashes and
+gate are in [the paired result](runs/r6_state_replay/paired_result.json).
+Also retained: [protocol](runs/r6_state_replay/protocol.json),
+[training log](runs/r6_state_replay/replay8_s0.log),
+[interactive chart](runs/r6_state_replay/results.html).
+
+## A separate unresolved question: backward reach
+
+The earlier `gru128_ch2000` trial is not a matched-update test of gradient
+truncation. Its metadata and historical trainer specify four label-only epochs,
+batch 128 and 3,160 updates, versus 6,320 for `gru128_rw1P3` at chunk 1,000.
+Both used LR 0.002; final B was 0.6751249 versus 0.6751108. Doubling the chunk
+also doubled the supervised normalization window and changed the optimizer/LR
+cadence and state-boundary frequency. It predates ENS6 distillation. Evidence:
+[long-chunk metadata](runs/gru128_ch2000/meta.json),
+[ordinary metadata](runs/gru128_rw1P3/meta.json).
+
+Moreover, the first loss rows of each chunk receive very little backward history;
+a chunk length of 1,000 does not give every supervised row 1,000 backward steps.
+[Aicher et al., section 4.1](https://proceedings.mlr.press/v115/aicher20a/aicher20a.pdf)
+distinguish the backward span from the number of newly supervised rows. The
+existing `scripts/gradient_audit.py` detaches all preceding chunks, so it does not
+measure the omitted cross-boundary derivatives.
+
+A fitting-only diagnostic can isolate that issue before another training run:
+hold weights fixed, recompute identical current-weight forward states, and vary
+only the detached boundary. Compare 0/64/256/1,000/4,000 retained prefix rows with
+loss on the same 1,000-row suffix and its unchanged target-wise denominator.
+Use multiple fitting batches, early and final weights, absolute and relative
+parameter-gradient differences, signed aggregates, and suffix-position
+decomposition. Verify identical predictions/losses and repeat-graph controls.
+The longest tested horizon is a reference, not full-BPTT truth; tiny gradients
+can make relative errors misleading. Final weights alone cannot rule out early
+learning effects, and no SGD theorem is being asserted for clipped AdamW.
+
+Only a reproducible material gradient difference would justify an overlapping
+backward-span treatment. That treatment must preserve 1,000 newly supervised
+rows and the existing update cadence, recompute overlap under current weights,
+and never retain a graph across an optimizer update. This remains a proposed
+diagnostic, not a measured improvement.
+
+## Verification
+
+The complete suite at `c434a37` passes **540 tests, 2 existing warnings, 208.25 s**.
+Source hashes match the experiment protocol. The warnings concern non-writable
+NumPy input in metric scoring and LightGBM sliced-array memory use. Evidence:
+[raw log](runs/r6_state_replay/full_suite.log),
+[receipt](runs/r6_state_replay/verification.json). Completed test build artifacts
+were removed; logs, reports and model checkpoints are retained. Changed source
+files are all below 1,000 lines; `connectome/train.py` is the largest at 804.
+
+No submission or source publication was made. The latest retrieved official
+[leaderboard](https://wundernn.io/connectome/leaderboard) response was a cached
+2026-10-29 00:06 UTC snapshot: rank 91, score 0.66404, versus third place 0.67387.
+It is not a fresh live observation; the [receipt](runs/r6_state_replay/leaderboard_snapshot.json)
+records that limitation. The top-three goal is still active. The next concrete
+step is the fitting-data gradient-horizon diagnostic above, not another replay
+horizon selected on validation scores.
