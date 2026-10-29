@@ -8,6 +8,13 @@ check at 11:01 UTC the rank is **84/5574**, best **0.66442**, first **0.67450**,
 is unachieved; the prior top-three route map below is historical research context.
 See [the first-place investigation](RESEARCH_20261029_FIRST.md).
 
+Learned error-feedback memory passes its fixed CPU feasibility test but fails the
+real-data accuracy gate in both adapter-held-out cohorts. DELTA loses 0.01092810
+and 0.00528930 to the unchanged base, with both 95 percent intervals below zero.
+It beats the weaker MEMORY control, which cannot rescue the base-relative failure.
+No sweep, full-training continuation, B evaluation, export or submission follows.
+See [the fixed memory result](RESEARCH_20261029_FAST_MEMORY_RESULTS.md).
+
 Staged future-input pretraining also fails its fixed screening gate. Despite 56.2%
 lower input-prediction error than persistence, its final target P3 score loses
 0.00112019 to four label epochs and 0.00250387 to the two-plus-four label control.

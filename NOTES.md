@@ -1471,6 +1471,19 @@ unopened, no confirmation seeds or export follow, and no submission slot is used
 Five stages took 13m24s on the 5090. Full suite: **1,076 passed**, two existing warnings.
 Protocol/result: `RESEARCH_20261029_INPUT_PRETRAINING.md` and
 `RESEARCH_20261029_INPUT_PRETRAINING_RESULTS.md`; receipts: `runs/r12_input_pretraining/`.
+
+Learned error-feedback memory, 2026-10-29: the fixed rank-eight, 512-row adapter
+passes local CPU feasibility after an equivalent block-projection optimization
+(DELTA +0.57017 us/row / 3.824%; MEMORY +0.93851 us/row / 5.954%). Four 96-update
+fits then fail both evaluation cohorts: DELTA minus BASE P3 is -0.01092810 and
+-0.00528930, with both shared-chain 95% intervals below zero; all-row differences
+are -0.01948111/-0.01181499. DELTA beats MEMORY by +0.01167547/+0.01289398, but the
+control is weaker still. All fixed base-relative conditions fail. No model sweep,
+full-training continuation, B evaluation, export or submission follows. R12's
+screening/reserved data and all validation remain unused by this experiment.
+Full suite: 1,221 passed, two existing warnings; independent scores/intervals agree
+within 8.1e-16. Protocol/results: `RESEARCH_20261029_FAST_MEMORY{,_RESULTS}.md`;
+receipts: `runs/r13_fast_memory/`. The first-place objective remains unachieved.
 First place remains unachieved and the three public slots remain reserved.
 
 ## Submission plan, 2026-10-28 UTC
