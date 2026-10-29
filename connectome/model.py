@@ -22,6 +22,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from connectome.book import BookEncoder
+from connectome.input_interaction import InputInteraction, validate_input_interaction
 from connectome.lattice import SUPPORT as LATTICE_SUPPORT
 from connectome.min_gru import MinGRU, validate_min_gru_tau
 from connectome.objectives import histogram_mean
@@ -55,6 +56,8 @@ class ModelConfig:
 
     def __post_init__(self):
         validate_min_gru_tau(self.rnn, self.extra.get("min_gru_tau_max", 0))
+        validate_input_interaction(self.extra.get("input_interaction", ""),
+                                   self.extra.get("interaction_rank", 0), self.d_in, self.extra)
         memory = self.extra.get("instrument_memory", 0)
         if not isinstance(memory, int) or memory < 0:
             raise ValueError("instrument_memory must be a nonnegative integer")
@@ -182,6 +185,11 @@ class SeqModel(nn.Module):
             self.lattice_heads = nn.ModuleList([nn.Linear(width, n * n if lattice == "joint" else 2 * n)
                                                 for n in LATTICE_SUPPORT])
         self.lattice_feat = None
+        if cfg.extra.get("input_interaction"):
+            # Install after ordinary weights and preserve their seeded RNG stream.
+            with torch.random.fork_rng(devices=[]):
+                self.input_interaction = InputInteraction(nf, cfg.d_in, cfg.extra["interaction_rank"],
+                                                          cfg.extra["input_interaction"])
 
     # ---- causal feature transform -------------------------------------------------
     def init_feat_state(self, x0: torch.Tensor):
@@ -290,6 +298,8 @@ class SeqModel(nn.Module):
         drop = float(self.cfg.extra.get("dropout", 0.0)) if self.training else 0.0
         if self.cfg.d_in:
             projected = self.inp(u)
+            if hasattr(self, "input_interaction"):
+                projected = projected + self.input_interaction(u)
             if hasattr(self, "book_encoder"):
                 projected = projected + self.book_encoder(u)
             u = act(self.cfg.in_act, projected)

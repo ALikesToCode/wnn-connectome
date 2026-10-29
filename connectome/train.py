@@ -28,6 +28,7 @@ from connectome.data import (
 )
 from connectome.event_aux import EventAux, event_labels, fit_event_axes
 from connectome.feature_kd import fit_feature_kd
+from connectome.input_interaction import validate_input_interaction
 from connectome.lattice import lattice_loss
 from connectome.metric import evaluate
 from connectome.min_gru import validate_min_gru_tau
@@ -263,6 +264,9 @@ def main():
     ap.add_argument("--aug-group-drop", type=float, default=0.0,
                     help="probability of zeroing each raw feature group of a training sequence")
     ap.add_argument("--in-mlp", type=int, default=0, help="hidden width of a 2-layer input encoder (0 = one Linear)")
+    ap.add_argument("--input-interaction", choices=("", "bilinear", "additive"), default="",
+                    help="experimental low-rank input residual and matched additive control; not yet exportable")
+    ap.add_argument("--interaction-rank", type=int, default=0, help="positive width required by --input-interaction")
     ap.add_argument("--book-encoder", action="store_true", help="depth-convolutional book encoder (teacher-only export)")
     ap.add_argument("--hist-bins", type=int, default=0, help="bins per target in an HL-Gauss head")
     ap.add_argument("--hist-readout", action="store_true", help="predict histogram expectation instead of the point head")
@@ -367,6 +371,9 @@ def main():
         ap.error("--micro-batch supports FP32 mingru MSE without auxiliary heads or dropout")
     try:
         validate_min_gru_tau(args.rnn, args.min_gru_tau_max)
+        validate_input_interaction(args.input_interaction, args.interaction_rank, args.d_in,
+                                   {"in_mlp": args.in_mlp, "book_encoder": args.book_encoder,
+                                    "drop_cols": args.drop_cols})
         validate_distillation(args.distill_weight, args.distill or args.distill_online or args.distill_schedule,
                               args.distill_alpha, args.distill_alpha_valid)
         schedule = parse_distill_schedule(args.distill_schedule, args.epochs) if args.distill_schedule else None
@@ -440,6 +447,7 @@ def main():
         layers=args.layers, residual=args.residual, head_hidden=args.head_hidden,
         extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
                                  ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
+                                 ("input_interaction", args.input_interaction), ("interaction_rank", args.interaction_rank),
                                  ("event_rnn", args.event_rnn), ("instrument_memory", args.instrument_memory),
                                  ("instrument_clock", args.instrument_clock if args.instrument_memory else ""),
                                  ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
