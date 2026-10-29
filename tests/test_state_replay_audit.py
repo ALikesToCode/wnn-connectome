@@ -14,7 +14,9 @@ from scripts.state_replay_audit import (
     passive_replay,
     recipe,
     replay_predictions,
+    select_horizon,
     subset_state,
+    training_summary,
 )
 
 
@@ -53,6 +55,38 @@ def test_updated_weights_full_prefix_matches_direct_current_weight_forward():
     result = replay_predictions(model, SeqModel.forward, history, x[:, 18:], state, previous)
     torch.testing.assert_close(result["full_prefix"], expected, rtol=0, atol=1e-12)
     assert (result["full_prefix"] - result["carried"]).abs().max() > 1e-5
+
+
+def test_multi_chunk_replay_uses_the_state_entering_its_earliest_chunk():
+    model, x = fixture()
+    history = [x[:, i:i + 6] for i in (0, 6, 12)]
+    entries, state = [], None
+    with torch.no_grad():
+        for part in history:
+            entries.append(copy.deepcopy(state))
+            _, state = model(part, state)
+            model.rnns[0].bias_ih_l0.add_(.3)
+        result = replay_predictions(model, SeqModel.forward, history, x[:, 18:], state, entries[-1],
+                                    entering_states=entries, horizons=(1, 2, 4, 8))
+        for horizon in (1, 2, 4, 8):
+            start = max(0, len(history) - horizon)
+            _, replayed = model(torch.cat(history[start:], dim=1), entries[start])
+            expected, _ = model(x[:, 18:], replayed)
+            torch.testing.assert_close(result[f"replay_{horizon}"], expected, rtol=0, atol=1e-12)
+        for horizon in (4, 8):
+            torch.testing.assert_close(result[f"replay_{horizon}"], result["full_prefix"], rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("options,match", [
+    ({"horizons": (2,)}, "historical entering"),
+    ({"entering_states": [None]}, "every retained"),
+    ({"horizons": (0,)}, "positive integers"),
+])
+def test_multi_chunk_replay_rejects_missing_or_invalid_state_history(options, match):
+    model, x = fixture()
+    history, state, previous = prefix(model, x)
+    with pytest.raises(ValueError, match=match):
+        replay_predictions(model, SeqModel.forward, history, x[:, 18:], state, previous, **options)
 
 
 def test_replays_preserve_parameters_buffers_gradients_rng_modes_and_transients():
@@ -102,8 +136,9 @@ def test_subset_state_uses_sequence_axis_for_features_and_recurrences():
     assert not actual[1][0].requires_grad
 
 
-def tiny_training(observer=None, batches=3):
+def tiny_training(batches=3, future_delta=0):
     model, x = fixture()
+    x[:, 18:] += future_delta
     y = torch.randn(4, 24, 2, dtype=torch.float64)
     target = torch.randn_like(y).clamp(-2, 2)
     row = torch.rand(4, 24, 1, dtype=torch.float64)
@@ -143,7 +178,25 @@ def test_instrumentation_does_not_change_actual_updates_losses_or_rng():
     assert observer.records[0]["full_vs_carried"]["mae"] < 1e-12
     assert observer.records[-1]["full_vs_carried"]["mae"] > 1e-8
     assert all("sample_label_mse" in record for record in observer.records)
+    for record in observer.records:
+        step = record["optimizer_steps"]
+        assert record["learning_rates"] == pytest.approx([.003 * (1 - step / 100)])
+        if step:
+            assert record["last_update_learning_rates"] == pytest.approx([.003 * (1 - (step - 1) / 100)])
+        else:
+            assert record["last_update_learning_rates"] is None
+        assert set(record["horizon_vs_full"]) == {"1", "2", "4", "8"}
     json.dumps(observer.records, allow_nan=False)
+
+
+def test_future_chunks_cannot_change_earlier_audit_observations():
+    reports = []
+    for delta in (0, 10000):
+        observer = ReplayAudit([0], [0, 1, 2], sequences=3, max_batches=1)
+        with observer.installed():
+            tiny_training(batches=1, future_delta=delta)
+        reports.append(observer.records)
+    assert reports[0] == reports[1]
 
 
 def test_bound_stops_before_next_batch_after_complete_optimizer_steps():
@@ -160,8 +213,49 @@ def test_recipe_keeps_original_training_schedule_and_gpu_cap():
     opts = dict(zip(args[1::2], args[2::2]))
     assert opts["--epochs"] == "6" and opts["--batch"] == "128"
     assert opts["--chunk"] == "1000" and opts["--mem-frac"] == "0.3"
+    assert opts["--eval-every"] == "6"
     assert train.optimizer_step_count([10207], 128, 1000, 6, 20000, 99) == 9480
     assert opts["--seed"] == "0" and opts["--distill"] == "ENS6"
+
+
+def selection_record(batch, baseline, residuals, prefix_rows=1000):
+    return {"batch": batch, "prefix_rows": prefix_rows, "full_vs_carried": {"rmse": baseline},
+            "horizon_vs_full": {str(h): {"rmse": value} for h, value in residuals.items()}}
+
+
+def test_horizon_selection_requires_reduction_in_every_material_epoch():
+    records = [selection_record(0, 1., {1: .01, 2: .1, 4: .05, 8: 0}),
+               selection_record(1, 3., {1: .3, 2: .5, 4: .2, 8: 0}),
+               selection_record(2, 1., {1: .4, 2: .1, 4: .05, 8: 0}),
+               selection_record(3, 3., {1: .8, 2: .5, 4: .2, 8: 0}),
+               selection_record(3, 100., {1: 99, 2: 99, 4: 99, 8: 99}, prefix_rows=0)]
+    result = select_horizon(records, batches_per_epoch=2)
+    assert result["selected_horizon"] == 2  # horizon 1 fails the second epoch
+    assert [epoch["observations"] for epoch in result["epochs"]] == [2, 2]
+    comparison = result["epochs"][1]["horizons"]["2"]
+    assert comparison["ratio_of_median_rmses"] == pytest.approx(.15)
+    assert comparison["p90_residual_ratio"] == pytest.approx(.16)
+    assert comparison["median_residual_ratio"] == pytest.approx((.1 + .5 / 3) / 2)
+
+
+def test_horizon_selection_does_not_promote_empty_or_subthreshold_evidence():
+    records = [selection_record(0, 1e-6, {1: 0., 2: 0.})]
+    assert select_horizon(records, 1)["selected_horizon"] is None
+    assert select_horizon([], 1)["selected_horizon"] is None
+    records = [selection_record(0, 1., {1: .3, 2: .25, 4: .21, 8: .23})]
+    assert select_horizon(records, 1)["selected_horizon"] is None
+
+
+def test_training_summary_separates_trajectory_and_final_control_score(tmp_path):
+    (tmp_path / "meta.json").write_text(json.dumps({"optimizer_steps": 9480, "n_train": 10207,
+                                                  "args": {"batch": 128}}))
+    records = [{"epoch": epoch, "train_loss": .01} for epoch in range(6)]
+    records[-1]["valid_wp"] = .68
+    (tmp_path / "log.jsonl").write_text("\n".join(json.dumps(record) for record in records))
+    result = training_summary(tmp_path)
+    assert result["planned_optimizer_steps"] == 9480 and result["batches_per_epoch"] == 79
+    assert result["epochs_completed"] == 6
+    assert result["final_checkpoint_control"] == records[-1]
 
 
 def test_cli_reports_bounded_run_and_refuses_overwrite(tmp_path, monkeypatch):
