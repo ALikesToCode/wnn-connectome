@@ -1500,6 +1500,23 @@ Details: `RESEARCH_20261029_BOUNDARY_NORM_RESULTS.md`. Continue solo research;
 no team discovery or contact. No slot used, first place unachieved, and the last
 official account check remains 11:01 UTC.
 
+Chunk-order interleaving, 2026-10-29 18:50 UTC: the fixed seed-zero screen passes
+at +0.00116506 / +0.00104434 P3 versus ordinary / refreshed blocked training.
+All six conditional confirmation fits then completed. On the reserved cohort,
+three-seed mean gains are -0.00004376 / -0.00007755; shared-chain 95% intervals
+[-0.00068009, +0.00060553] / [-0.00073054, +0.00062560] include zero and both
+miss the fixed +0.001 gate. Every-seed, target, all-row, teacher-unlinked and
+positive-lower-bound conditions also fail against both controls. The screening
+pass does not qualify this model. Park the fixed recipe; no sweep, B evaluation,
+production fine-tune, export or submission follows. Nine fits took 104m20s on
+the 5090. Full suite: 1,489 passed, two existing warnings; independent confirmation
+reconstruction agrees within 2.22e-16. The first 0.30-memory pilot failed before
+real-data training; the pre-fit 0.40 resource amendment passed without changing
+the model or accuracy gates. The ordinary control reproduces the previous
+six-epoch baseline bitwise. Details: `RESEARCH_20261029_CHUNK_ORDER_RESULTS.md`.
+No public score or slot changed in this experiment. The last official account
+check remains October 29 at 11:01 UTC; first place remains unachieved.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as

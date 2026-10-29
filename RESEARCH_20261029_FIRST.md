@@ -146,11 +146,16 @@ data order and updates. LayerNorm's P3 gains +0.00038789 / +0.00044780 miss both
 Both primary intervals include zero. No confirmation, B evaluation or submission
 follows. See [the measurements](RESEARCH_20261029_BOUNDARY_NORM_RESULTS.md).
 
-Chunk-order decorrelation remains untested. A clean comparison would require
-full-prefix state refresh in both blocked and interleaved controls, because
-naive interleaving also changes parameter staleness. This costs 10.5 times the
-ordinary forward work for twenty chunks, with unchanged backward work. No
-measurement currently shows harmful ordering. It remains a distinct unrun option;
-the earlier ENS6 replay and the normalization screen do not reject it. No new
-training allocation or winning-route claim is established by the normalization
-result. The first-place objective remains open.
+Chunk-order interleaving has now completed its fixed comparison. Both blocked
+REFRESH and four-batch INTERLEAVE replay the full raw prefix under current weights,
+separating the order contrast from that refresh operation. All nine six-epoch
+LA16 fits completed, and the ordinary BASE reproduces the prior control bitwise.
+The seed-zero screen passes with +0.00116506 / +0.00104434 P3 versus BASE / REFRESH.
+The prescribed three-seed confirmation does not replicate those gains: reserved
+P3 differences are -0.00004376 / -0.00007755, with both intervals crossing zero.
+Every efficacy/guard condition fails against both controls; finite-value checks
+pass. Training takes about 4.4 times the ordinary cost without a confirmed gain.
+Park this fixed recipe; no seed, learning-rate, pool or horizon sweep, B evaluation,
+production fine-tune, export or submission follows. See
+[the measurements and limits](RESEARCH_20261029_CHUNK_ORDER_RESULTS.md).
+No winning replacement has been established. The first-place objective remains open.

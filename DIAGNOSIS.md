@@ -2,13 +2,23 @@
 
 ## Decision
 
-Current objective: **verified first place**, raised on October 29. At the fresh account
-check at 11:01 UTC the rank is **84/5574**, best **0.66442**, first **0.67450**, a
-**0.01008** gap. Two daily submissions are used and three remain reserved. The target
+Current objective: **verified first place**, raised on October 29. At the last recorded
+account check, October 29 at 11:01 UTC, the rank was **84/5574**, best **0.66442**,
+first **0.67450**, a **0.01008** gap. Two daily submissions were used and three remained
+reserved; subsequent local experiments used no slots. The target
 is unachieved; the prior top-three route map below is historical research context.
 See [the first-place investigation](RESEARCH_20261029_FIRST.md).
 
 Current scope is solo research. Do not research or contact complementary teams.
+Chunk-order interleaving passes its seed-zero screen but fails the prescribed
+three-seed confirmation. Reserved-cohort P3 gains are -0.00004376 / -0.00007755
+versus ordinary and refreshed blocked training; both intervals include zero.
+All six advancement conditions fail against each control, including negative
+teacher-unlinked means and a seed-zero all-row loss beyond the fixed floor.
+The ordinary control reproduces the prior six-epoch baseline bitwise. Park the
+fixed recipe; no sweep, B evaluation, production fine-tune or submission follows.
+See [the confirmation result](RESEARCH_20261029_CHUNK_ORDER_RESULTS.md).
+
 Whole-model learned-boundary normalization has now completed. It passes CPU
 feasibility but its P3 gains of +0.00038789 / +0.00044780 versus ordinary and
 affine-only controls miss both fixed +0.0005 gates. Both intervals include zero;
