@@ -1430,6 +1430,14 @@ Still **2/5 today**, no scores pending and no newly finished result. No upload m
 The public leaderboard table is unchanged; the remaining three slots stay reserved.
 Receipt: `runs/r11_first_place/standing_20261029_1101_utc.json`.
 
+Event-clock diagnostic, 2026-10-29, pre-registered before new scores: compare the
+existing matched four-epoch LA32 and LA64 students on the fixed, research-exposed
+400 training holdout sequences. Require a useful dense-versus-17-64-row tradeoff,
+including a within-class-3 check, before training any event-clock teacher. Correct
+inclusive boundaries and sequence-end censoring first. No new B look, training,
+export or upload is authorized by a diagnostic result alone. Three slots remain
+reserved. Frozen protocol: `RESEARCH_20261029_EVENT_DIAGNOSTIC.md`.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
