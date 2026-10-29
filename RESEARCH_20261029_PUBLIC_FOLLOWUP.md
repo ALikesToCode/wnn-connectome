@@ -95,3 +95,29 @@ Public replacement still requires the pre-registered matched three-seed mean gai
 at least 0.0015 and at least twice the recorded public variability. All submissions
 also require float32 export parity, an unpacked smoke test and a runtime safely under
 40 minutes alone. No additional public slot is allocated by this research protocol.
+
+## Warmup control outcome
+
+The missing control completed all 1,120 planned updates. A common FP32 evaluation
+with TF32 disabled gives:
+
+| Final A checkpoint | Masked B | All-row B | Masked unlinked B | All-row unlinked B | Train holdout, P3 |
+|---|---:|---:|---:|---:|---:|
+| Base, warmup 0.10 | 0.683760 | 0.525395 | 0.688821 | 0.531306 | 0.670974 |
+| Base, warmup 0.03 | 0.683755 | 0.525468 | 0.688846 | 0.531394 | 0.670977 |
+| Train-label initializer, warmup 0.03 | 0.684038 | 0.526780 | 0.689082 | 0.532686 | 0.671954 |
+
+Shorter warmup changes masked B by -0.0000054; its paired chain-bootstrap 95% interval
+is [-0.0000756, +0.0000590]. The train-label initializer at matched warmup gains
++0.0002834, with interval [-0.0002457, +0.0007613]. These intervals condition on fixed
+checkpoints and do not account for repeated validation selection. The warmup change
+has no useful measured benefit and does not explain the small local initializer gain.
+Neither result changes the failed public advancement decision.
+
+Evidence: `runs/ftA_ens6base_ENS6_w003_s0/stdout.log`,
+`runs/r9_public_followup/warmup_robustness.json`, and
+`runs/r9_public_followup/warmup_eval.log`. The evaluation receipt records checkpoint
+and source hashes, all cohort scores, and the paired comparisons. The new evaluator's
+nine focused CPU tests pass, including metric equivalence, soft weights, and rejection
+of invalid or contaminated cohorts. The causal-scale test retains the original
+warmup-0.10 ordinary control; no threshold changed after these observations.

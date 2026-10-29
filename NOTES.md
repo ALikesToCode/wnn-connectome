@@ -1363,6 +1363,12 @@ the missing warmup control and the fixed causal-scale test in `RESEARCH_20261029
 Only a new qualified submission plan can release another slot.
 Receipt: `runs/submission_checks/20261029_0513_utc.json` (official page text, rank and decision).
 
+Local follow-up: the missing warmup-0.03 A control completed 1,120 updates. Common FP32 masked B is
+0.683755 versus 0.683760 at warmup 0.10 (gain -0.0000054, chain CI [-0.0000756, +0.0000590]);
+train holdout is 0.670977 versus 0.670974. Train-label versus this matched control is +0.0002834 B,
+with chain CI [-0.0002457, +0.0007613]. No warmup promotion or reversal of the failed train-label
+public gate. Full cohort evidence: `runs/r9_public_followup/warmup_robustness.json`.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
