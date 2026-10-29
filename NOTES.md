@@ -1448,6 +1448,17 @@ reconstruction agrees within 1.9e-15; 32 focused tests and Ruff pass. Three slot
 remain reserved, first place unachieved. Full result and limits:
 `RESEARCH_20261029_EVENT_DIAGNOSTIC_RESULTS.md`.
 
+Pretraining and augmentation audit, 2026-10-29: the submitted model starts from
+competition-trained weights, with no external pretrained model. Distillation has
+a positive matched local comparison; affine jitter, density dropping with online
+teacher targets, and same-class mixup produced no qualified gain. Dedicated
+self-supervised input pretraining remains a hypothesis, with compute controls and
+group-disjoint fitting required before testing. Pure ENS6 imitation would retain
+the same teacher target. See `RESEARCH_20261029_PRETRAINING_AUGMENTATION.md`.
+The full suite at `337f895` passed 924 tests in 208.13s (two warnings), recorded in
+`runs/r11_first_place/main_preflight_tests.log`. No new candidate or submission;
+the three reserved slots and existing decision rules stay unchanged.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
