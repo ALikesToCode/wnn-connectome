@@ -32,10 +32,15 @@ Browser receipt: `runs/r11_first_place/standing_20261029_1001_utc.json`.
 
 ## Candidate discovery
 
-Independent reviews of the training objective and causal representation are in
-progress. Their conclusions have not yet been returned or used. Previous negative
+The training-objective review has returned; the causal-representation review is still
+in progress. Its unreturned conclusions have not been used. Previous negative
 results remain binding for the tested recipes, but do not establish a universal
 causal limit or prove that a frozen linear probe captures an end-to-end mechanism.
+
+The first selected experiment replaces the label half of valid-period fine-tuning
+with fixed LA64 targets. Its mechanism, fresh paired controls, reverse-fold confirmation
+and conditional public gate are frozen in [the protocol](RESEARCH_20261029_LABEL_HALF.md).
+No improvement is measured yet, and this is not expected to close the full gap alone.
 
 One literature direction concerns explicit uncertainty in recurrent state estimation:
 

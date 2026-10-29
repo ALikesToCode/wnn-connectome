@@ -1416,6 +1416,11 @@ Today's two scores and 25m41s scoring times are unchanged; **2/5 today**, none s
 No additional upload; three slots stay reserved. The previous failed screen does not close
 the objective. See `RESEARCH_20261029_FIRST.md` for the current investigation and rule check.
 
+Next controlled experiment: replace the label half of valid-period fine-tuning with
+LA64 targets, under `RESEARCH_20261029_LABEL_HALF.md`. Three fresh paired controls,
+fixed reverse-fold confirmation and a public gate of 0.6650 are required. No current
+candidate qualifies; this pre-registration does not release a submission slot.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
