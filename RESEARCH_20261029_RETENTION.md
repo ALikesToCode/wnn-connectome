@@ -129,7 +129,7 @@ disabled, at 2026-10-29 04:35 UTC shows `alikestocodes` at rank 92, score 0.6640
 Third place is 0.67387, a gap of 0.00983. The
 [retrieval receipt](runs/r9_retention/leaderboard_snapshot.json) is retained.
 No official submission was made during these diagnostics. The top-three goal
-remains active and unachieved.
+remains unachieved.
 
 ## Verification
 
