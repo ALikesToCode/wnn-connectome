@@ -1416,10 +1416,19 @@ Today's two scores and 25m41s scoring times are unchanged; **2/5 today**, none s
 No additional upload; three slots stay reserved. The previous failed screen does not close
 the objective. See `RESEARCH_20261029_FIRST.md` for the current investigation and rule check.
 
-Next controlled experiment: replace the label half of valid-period fine-tuning with
-LA64 targets, under `RESEARCH_20261029_LABEL_HALF.md`. Three fresh paired controls,
-fixed reverse-fold confirmation and a public gate of 0.6650 are required. No current
-candidate qualifies; this pre-registration does not release a submission slot.
+Label-half replacement outcome, 2026-10-29: the six pre-registered fine-tunes finished.
+Mean paired masked-B gain is +0.0001799, below +0.0007, with one negative pair and a
+shared-chain 95% interval [-0.0007520, +0.0011121]. All pairs lose on all-row B and on
+P3-weighted train holdout (losses 0.0008181-0.0011270, beyond the 0.0005 limit).
+The mechanism fails stage one. Do not run the conditional reverse fold, all-valid
+fine-tune, export or public test; do not sweep horizons or weights from these results.
+The 0.6650 public gate remains untested. No new upload, three slots reserved, first
+place unachieved. Details: `RESEARCH_20261029_LABEL_HALF_RESULTS.md`.
+
+Account refresh, 2026-10-29 11:01 UTC: **84/5574**, best **0.66442**, first **0.67450**.
+Still **2/5 today**, no scores pending and no newly finished result. No upload made.
+The public leaderboard table is unchanged; the remaining three slots stay reserved.
+Receipt: `runs/r11_first_place/standing_20261029_1101_utc.json`.
 
 ## Submission plan, 2026-10-28 UTC
 

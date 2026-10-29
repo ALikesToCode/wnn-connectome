@@ -3,10 +3,17 @@
 ## Decision
 
 Current objective: **verified first place**, raised on October 29. At the fresh account
-check around 10:01 UTC the rank is **83/5572**, best **0.66442**, first **0.67450**, a
+check at 11:01 UTC the rank is **84/5574**, best **0.66442**, first **0.67450**, a
 **0.01008** gap. Two daily submissions are used and three remain reserved. The target
 is unachieved; the prior top-three route map below is historical research context.
 See [the first-place investigation](RESEARCH_20261029_FIRST.md).
+
+The October 29 label-half replacement also fails its fixed local gate. Across three
+fresh base-matched pairs, replacing raw labels with LA64 gives +0.0001799 masked B
+(required +0.0007), an interval crossing zero, and losses in every all-row B and
+P3 holdout comparison. No reverse-fold run or submission follows. See
+[the outcome](RESEARCH_20261029_LABEL_HALF_RESULTS.md). This does not establish a
+universal causal-model ceiling or complete the first-place objective.
 
 Optimize for a prize-winning improvement, not preservation of a non-prize rank. Keep the current
 production artifacts immutable while using bounded, falsifiable experiments to choose a redesign.

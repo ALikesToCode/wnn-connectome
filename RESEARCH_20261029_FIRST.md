@@ -6,7 +6,7 @@ dataset. Do not close the objective on a local score, a diagnostic, or an upload
 
 ## Official checkpoint
 
-The account check around 10:01 UTC shows rank **83/5572**, best **0.66442**, first
+The account check at 11:01 UTC shows rank **84/5574**, best **0.66442**, first
 **0.67450**, second **0.67444**, and third **0.67387**. The gap to first is **0.01008**.
 Today's two scores remain 0.66442 and 0.66405, both with scoring time 25m41s.
 The account shows **2/5 today**, with no submission still scoring. No additional
@@ -28,7 +28,9 @@ before an export can enter the submission plan.
 Sources: [leaderboard](https://wundernn.io/connectome/leaderboard),
 [rules](https://wundernn.io/connectome/docs/rules),
 [FAQ](https://wundernn.io/connectome/docs/faq).
-Browser receipt: `runs/r11_first_place/standing_20261029_1001_utc.json`.
+Browser receipts: `runs/r11_first_place/standing_20261029_1001_utc.json` and
+`runs/r11_first_place/standing_20261029_1101_utc.json`. The later check found no new
+finished score or upload; the rank moved from 83 to 84 as the leaderboard changed.
 
 ## Candidate discovery
 
@@ -37,10 +39,12 @@ in progress. Its unreturned conclusions have not been used. Previous negative
 results remain binding for the tested recipes, but do not establish a universal
 causal limit or prove that a frozen linear probe captures an end-to-end mechanism.
 
-The first selected experiment replaces the label half of valid-period fine-tuning
-with fixed LA64 targets. Its mechanism, fresh paired controls, reverse-fold confirmation
-and conditional public gate are frozen in [the protocol](RESEARCH_20261029_LABEL_HALF.md).
-No improvement is measured yet, and this is not expected to close the full gap alone.
+The first selected experiment replaced the label half of valid-period fine-tuning
+with fixed LA64 targets. Its mechanism and gates remain frozen in
+[the protocol](RESEARCH_20261029_LABEL_HALF.md). The six matched runs now fail stage one:
+mean masked-B gain +0.0001799 versus a +0.0007 requirement, an interval crossing zero,
+and all three pairs losing on all-row B and the P3-weighted train holdout. No reverse
+fold or submission follows. See [the outcome](RESEARCH_20261029_LABEL_HALF_RESULTS.md).
 
 One literature direction concerns explicit uncertainty in recurrent state estimation:
 
@@ -67,3 +71,15 @@ Focused gateway retrieval supplied the papers above; the RKN main text was avail
 the switching paper was truncated in its methodology, and the original discriminative
 filter was available as an abstract. No external dataset or participant solution was
 used. Retrieval evidence: `runs/r11_first_place/research_receipt.json`.
+
+A further primary-source check found
+[time-series privileged-information theory](https://proceedings.mlr.press/v151/k-a-karlsson22a/k-a-karlsson22a.pdf). Its lower-variance
+guarantee assumes a linear Gaussian Markov system and unweighted squared error.
+The paper also gives a misspecified example where composing dynamics introduces bias,
+and experiments where longer privileged rollouts lose accuracy. Anonymous mixed inputs,
+outcome-dependent weights and nonlinear recurrent states do not establish its assumptions.
+A linear rollout of an unchanged frozen state would still be a linear readout of that
+state; a new information pathway or a justified regularization effect would be needed.
+This is an applicability limitation, not a measured rejection of nonlinear dynamics models.
+No additional experiment was selected from the paper. Evidence and retrieval gaps are in
+`runs/r11_first_place/label_half_literature_receipt.json`.
