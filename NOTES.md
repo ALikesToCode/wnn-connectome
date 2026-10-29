@@ -1328,6 +1328,24 @@ the three-seed public range remains pending. The train-label prediction (0.6638-
 replication decision also remain pending. Leave the remaining three slots empty under this plan.
 Receipt: `runs/submission_checks/20261029_0444_utc.json` (page text and uploaded zip hashes).
 
+Protocol correction, 2026-10-29 05:02 UTC, before either new score was available: the saved final-stage
+metadata differs beyond seed. Seed 0 uses `warmup_frac=0.10`; seeds 1/2 and the train-label candidate use
+0.03. The A analogs have the same difference: `ftA_ens6base_ENS6_a0.5_s0` uses 0.10, while
+`ftA_trlab_s0` uses 0.03. Architecture and feature-normalization buffers match, and the other active
+fine-tune recipe arguments match. Thus the three public scores measure recipe-plus-seed variability,
+not pure seed noise, and the train-label probe does not isolate the label stage. The shorter ramp raises
+summed learning rate by about 7.75% at the same update count; this is a potential confound, not a measured
+cause of a score change. The prediction intervals and >= 0.6650 advancement threshold remain unchanged.
+Any replacement comparison must use matched schedules as well as matched seeds; retain the minimum
+0.0015 paired mean gain over three seeds.
+
+After both official scores, run the missing seed-0 A control `ftA_ens6base_ENS6_w003_s0`: same
+`gru128_ens6_e6/last.pt` initializer and four-epoch A fine-tune, changing only warmup from 0.10 to 0.03.
+Compare its final checkpoint with the existing control and `ftA_trlab_s0` using the same FP32 evaluator:
+masked B, all-row B, per-target scores, train holdout, and B with known A-chain links removed. This
+separates ramp effect from initializer effect; it does not itself qualify another submission. No
+additional public slot is allocated until the two official results and local evidence have been reviewed.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
