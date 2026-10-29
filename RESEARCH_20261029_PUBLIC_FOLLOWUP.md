@@ -230,6 +230,17 @@ Compare these fixed residual ridge heads:
   interacting z between sequences within the same lattice class. Preserve actual z
   in the additive path. Shuffle independently inside each fit/evaluation partition,
   keep context constant within a sequence, and record singleton and unchanged counts.
+- Hidden-products control: the same additive features plus 64 distinct products of
+  the 16 hidden PCA coordinates. Select 64 of their 136 upper-triangular pairs,
+  including possible squares, without replacement using seed 20261029; sort the
+  selected pair indices and keep the exact same pairs across folds and cohorts.
+
+The hidden-products control was added during design review, before any data run.
+An explicit prefix interaction can help even when the prefix is already encoded in
+h2, merely by supplying a nonlinear readout basis. The earlier coordinate-square
+probe does not rule this out. This fixed additional control narrows that ambiguity;
+it does not span every nonlinear function of hidden state. The immutable version-2
+plan supersedes version 1 before execution; no score informed this amendment.
 
 Lattice classes are diagnostic control metadata only; they are not candidate inputs.
 Use four chain folds inside each fitting cohort. Refit both PCAs inside each inner
@@ -242,12 +253,13 @@ without a floor. Report global weighted Pearson from clipped predictions and tar
 both targets separately, and rows 99:500 separately. Bootstrap whole known chains.
 
 Advance only if **both** evaluation cohorts show interaction gains of at least 0.002
-over the base, 0.001 over additive and 0.001 over the shuffled control, with paired
-95% chain-bootstrap lower bounds above zero against both controls. Neither target
-may lose more than 0.0005 versus the base. No prefix-length, dimension or family search
-follows a failure. A pass supports useful conditional information in this fixed
-readout; it does not establish recurrent-transition improvement, select a shipping
-architecture, or release a public slot. A failure parks this exact proposal.
+over the base and 0.001 over each of additive, shuffled and hidden-products controls,
+with paired 95% chain-bootstrap lower bounds above zero against all three controls.
+Neither target may lose more than 0.0005 versus the base. No prefix-length, dimension or family search
+follows a failure. A pass supports the explicit prefix-interaction basis beyond these
+fixed readout controls; it does not prove that prefix information is absent from h2,
+establish recurrent-transition improvement, select a shipping architecture, or release
+a public slot. A failure parks this exact proposal.
 
 Retain cohort IDs, source/checkpoint/chain hashes, preprocessing, coefficients,
 selected hyperparameters, per-sequence moments and fixed-gate outcomes. P3 is a proxy
