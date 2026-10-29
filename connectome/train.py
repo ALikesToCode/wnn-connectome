@@ -205,6 +205,17 @@ def parse_distill_schedule(spec: str, epochs: int) -> list[str]:
     return names
 
 
+def optimizer_step_count(source_sizes, batch, chunk, epochs, length, warmup):
+    """Count complete per-source batches and chunks containing supervised rows."""
+    if min(batch, chunk, epochs, length) < 1 or warmup < 0 or any(n < 0 for n in source_sizes):
+        raise ValueError("invalid training schedule dimensions")
+    chunks = math.ceil(length / chunk) - warmup // chunk if length > warmup else 0
+    steps = epochs * sum(n // batch for n in source_sizes) * chunks
+    if steps == 0:
+        raise ValueError("training schedule contains no supervised optimizer steps")
+    return steps
+
+
 def git_sha():
     try:
         return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=RUNS.parent,
@@ -510,9 +521,8 @@ def main():
             prm.requires_grad_(False)
     rng = np.random.default_rng(args.seed)
     n_seq = sum(len(i) for _, i in sources)
-    batches_per_epoch = n_seq // args.batch
-    chunks = math.ceil(T / args.chunk)
-    total_steps = args.epochs * batches_per_epoch * chunks
+    total_steps = optimizer_step_count([len(i) for _, i in sources], args.batch, args.chunk,
+                                       args.epochs, T, WARMUP)
     trained = [p for p in model.parameters() if p.requires_grad] + ([] if kd is None else list(kd.parameters()))
     if conditioning is not None:
         if any(model.inp.weight is p for p in trained):
@@ -533,7 +543,8 @@ def main():
     amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16}.get(args.amp)
 
     meta = dict(args=vars(args), config=json.loads(cfg.to_json()), params=n_params, git=git_sha(),
-                n_train=int(n_seq), holdout=ho_idx.tolist()[:10], **kd_meta, **event_meta, **mix_meta,
+                n_train=int(n_seq), optimizer_steps=total_steps, holdout=ho_idx.tolist()[:10],
+                **kd_meta, **event_meta, **mix_meta,
                 **conditioning_meta)
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     log = open(out / "log.jsonl", "a")
