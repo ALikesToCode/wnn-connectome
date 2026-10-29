@@ -670,7 +670,7 @@ def main():
                     elif args.loss == "mse":
                         loss = weighted_mse(p, yy, rwc, tgt, wy)
                     elif args.loss == "corr":
-                        loss = weighted_corr_loss(p, yy)
+                        loss = weighted_corr_loss(p, yy, rwc)
                     else:
                         # mse as configured (row weights, teacher targets) plus a weighted Pearson term on the labels
                         loss = (weighted_mse(p, yy, rwc, tgt, wy)
