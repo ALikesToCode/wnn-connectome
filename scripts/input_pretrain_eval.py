@@ -14,6 +14,7 @@ import torch
 from connectome.data import ROOT, WARMUP, Prefetcher, Split
 from connectome.input_prediction_metrics import (
     ARMS,
+    MODES,
     decision_gates,
     paired_summary,
     sequence_moments,
@@ -27,7 +28,8 @@ PROTOCOL = REPO / "RESEARCH_20261029_INPUT_PRETRAINING.md"
 EXPERIMENT = "r12_input_pretraining"
 SOURCE_FILES = ("scripts/input_pretrain_eval.py", "connectome/input_prediction_metrics.py",
                 "connectome/research_cohort.py", "connectome/model.py", "connectome/data.py",
-                "scripts/input_pretrain.py", "connectome/input_prediction.py", "connectome/train.py")
+                "scripts/input_pretrain.py", "connectome/input_prediction.py", "connectome/train.py",
+                "connectome/input_prediction_data.py")
 
 
 def digest(path):
@@ -65,6 +67,32 @@ def validate_checkpoint(checkpoint, cohort):
     return config
 
 
+def validate_target_recipe(role, meta, cohort):
+    arm, seed_text = role.rsplit("_s", 1)
+    seed = int(seed_text)
+    initializers = {"ssl": RUNS / f"r12_input_pre_s{seed}/last.pt",
+                    "extra": RUNS / f"r12_input_extra_pre_s{seed}/last.pt",
+                    "base": RUNS / f"r12_input_pre_s{seed}/initial.pt"}
+    args = meta.get("args", {})
+    required = {"epochs": 4, "seed": seed, "batch": 128, "chunk": 1000,
+                "lr": .002, "wd": .0001, "warmup_frac": .03, "clip": 1.,
+                "amp": "none", "loss": "mse", "row_weight": 1., "row_floor": .05,
+                "p_name": "P3", "no_valid_eval": True, "eval_every": 99}
+    inactive = ("train_on_valid", "no_train_data", "max_train", "bag_frac", "folds",
+                "distill", "online_teacher", "distill_online", "distill_schedule", "freeze",
+                "seq_weight", "seq_mixup", "event_aux", "aux", "feat_kd_dim", "state_replay",
+                "aug_scale", "aug_shift", "aug_noise", "aug_group_drop", "dens_drop",
+                "input_whiten", "weight_ema")
+    initial = REPO / args.get("init", "")
+    if (any(args.get(key) != value for key, value in required.items())
+            or any(args.get(key) for key in inactive)
+            or initial.resolve() != initializers[arm].resolve()
+            or meta.get("n_train") != len(cohort.fit_ids)
+            or meta.get("optimizer_steps") != (len(cohort.fit_ids) // 128) * 20 * 4):
+        raise ValueError(f"{role} does not match its fixed label-only recipe and initializer")
+    return {"path": str(initial.resolve()), "sha256": digest(initial)}
+
+
 def load_checkpoints(cohort, seeds):
     checkpoints, receipts = {}, {}
     for role, path in role_paths(seeds).items():
@@ -77,6 +105,7 @@ def load_checkpoints(cohort, seeds):
         if (args.get("name") != path.parent.name or args.get("seed") != seed or args.get("epochs") != 4
                 or meta.get("research_cohort", {}).get("plan_sha256") != cohort.receipt["plan_sha256"]):
             raise ValueError(f"{role} metadata does not match its fixed final run")
+        initializer = validate_target_recipe(role, meta, cohort)
         records = [json.loads(line) for line in log_path.read_text().splitlines() if line.strip()]
         if not records or records[-1].get("epoch") != 3:
             raise ValueError(f"{role} has no completed fourth-epoch record")
@@ -84,6 +113,7 @@ def load_checkpoints(cohort, seeds):
         receipts[role] = {"run": path.parent.name, "checkpoint_path": str(path.resolve()),
                           "checkpoint_sha256": digest(path), "meta_sha256": digest(meta_path),
                           "log_sha256": digest(log_path), "cohort_sha256": cohort.receipt["plan_sha256"],
+                          "initializer": initializer,
                           "config_sha256": hashlib.sha256(checkpoint["config"].encode()).hexdigest()}
     return checkpoints, receipts
 
@@ -133,7 +163,7 @@ def input_skill_groups(metrics):
     return report
 
 
-def verify_screen_receipt(path, cohort, checkpoints, sources, input_receipt):
+def verify_screen_receipt(path, cohort, checkpoints, sources, input_receipt, expected_chains):
     """This barrier runs before creating the row-data reader for confirmation."""
     if path is None:
         raise ValueError("confirmation requires --screen-result with an existing passed screen")
@@ -155,10 +185,19 @@ def verify_screen_receipt(path, cohort, checkpoints, sources, input_receipt):
     if not npz_path.is_file() or digest(npz_path) != moments.get("sha256"):
         raise ValueError("recorded screen moment artifact is missing or changed")
     with np.load(npz_path, allow_pickle=False) as saved:
-        if (not np.array_equal(saved["ids"], cohort.holdout_ids)
+        required = {"ids", "seeds", "arms", "modes", "chains", "moments"}
+        if (not required <= set(saved.files)
+                or not np.array_equal(saved["ids"], cohort.holdout_ids)
                 or not np.array_equal(saved["seeds"], [0])
-                or not np.array_equal(saved["arms"], ARMS)):
+                or not np.array_equal(saved["arms"], ARMS)
+                or not np.array_equal(saved["modes"], MODES)
+                or not np.array_equal(saved["chains"], expected_chains)):
             raise ValueError("recorded screen moment identities differ")
+        statistics = paired_summary(saved["moments"], expected_chains, [0])
+    gates = decision_gates(statistics, "screen", input_receipt["metrics"])
+    if (not gates["passed"] or gates != receipt["gates"]
+            or finite_json(statistics) != receipt["statistics"]):
+        raise ValueError("recorded screen statistics differ from the saved moments")
     return {"path": str(path.resolve()), "sha256": digest(path)}
 
 
@@ -208,11 +247,13 @@ def prepare(args):
                "code_sha256": {name: digest(REPO / name) for name in SOURCE_FILES}}
     input_receipt = input_screen_receipt(cohort)
     screen = None
+    all_chains = np.load(chain_path, allow_pickle=False)
     if args.phase == "confirm":
-        screen = verify_screen_receipt(args.screen_result, cohort, receipts, sources, input_receipt)
+        screen = verify_screen_receipt(args.screen_result, cohort, receipts, sources, input_receipt,
+                                       all_chains[cohort.holdout_ids])
     elif args.screen_result is not None:
         raise ValueError("--screen-result is only accepted for confirmation")
-    chains = np.load(chain_path, allow_pickle=False)[ids]
+    chains = all_chains[ids]
     return cohort, ids, seeds, chains, checkpoints, receipts, sources, input_receipt, screen
 
 

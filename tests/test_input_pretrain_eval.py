@@ -173,6 +173,7 @@ def test_confirmation_fixed_gates(fault):
 
 def cohort_fixture():
     return SimpleNamespace(holdout_ids=np.array([3, 4, 7, 8, 9]), reserved_ids=np.array([10, 11]),
+                           fit_ids=np.arange(256),
                            receipt={"plan_sha256": "a" * 64})
 
 
@@ -203,14 +204,32 @@ def test_checkpoint_requires_ordinary_gru128_json_config_and_same_cohort():
             evaluation.validate_checkpoint(changed, cohort)
 
 
+def target_metadata(role, cohort):
+    arm, seed = role.rsplit("_s", 1)
+    initializers = {"ssl": f"r12_input_pre_s{seed}/last.pt",
+                    "extra": f"r12_input_extra_pre_s{seed}/last.pt",
+                    "base": f"r12_input_pre_s{seed}/initial.pt"}
+    return {"args": {"name": f"r12_input_{role}", "seed": int(seed), "epochs": 4,
+                     "batch": 128, "chunk": 1000, "lr": .002, "wd": .0001,
+                     "warmup_frac": .03, "clip": 1., "amp": "none", "loss": "mse",
+                     "row_weight": 1., "row_floor": .05, "p_name": "P3",
+                     "no_valid_eval": True, "eval_every": 99,
+                     "init": str(evaluation.RUNS / initializers[arm])},
+            "research_cohort": cohort.receipt, "n_train": len(cohort.fit_ids),
+            "optimizer_steps": (len(cohort.fit_ids) // 128) * 20 * 4}
+
+
 def test_final_checkpoint_receipts_bind_run_seed_fourth_epoch_and_metadata(monkeypatch, tmp_path):
     monkeypatch.setattr(evaluation, "RUNS", tmp_path)
     cohort, model = cohort_fixture(), SeqModel(ModelConfig())
     checkpoint = {"config": model.cfg.to_json(), "state_dict": model.state_dict(), "research_cohort": cohort.receipt}
-    for path in evaluation.role_paths([0]).values():
+    for role, path in evaluation.role_paths([0]).items():
         path.parent.mkdir()
         torch.save(checkpoint, path)
-        meta = {"args": {"name": path.parent.name, "seed": 0, "epochs": 4}, "research_cohort": cohort.receipt}
+        meta = target_metadata(role, cohort)
+        initial = evaluation.Path(meta["args"]["init"])
+        initial.parent.mkdir(exist_ok=True)
+        torch.save(checkpoint, initial)
         (path.parent / "meta.json").write_text(json.dumps(meta))
         (path.parent / "log.jsonl").write_text('{"epoch":3}\n')
     loaded, receipts = evaluation.load_checkpoints(cohort, [0])
@@ -220,6 +239,24 @@ def test_final_checkpoint_receipts_bind_run_seed_fourth_epoch_and_metadata(monke
     (path.parent / "log.jsonl").write_text('{"epoch":2}\n')
     with pytest.raises(ValueError, match="fourth-epoch"):
         evaluation.load_checkpoints(cohort, [0])
+
+
+@pytest.mark.parametrize("fault", ["initializer", "teacher", "valid_fit", "valid_eval", "steps",
+                                  "batch", "loss", "augmentation"])
+def test_target_role_rejects_a_different_training_recipe(monkeypatch, tmp_path, fault):
+    monkeypatch.setattr(evaluation, "RUNS", tmp_path)
+    cohort = cohort_fixture()
+    meta = target_metadata("ssl_s0", cohort)
+    if fault == "steps":
+        meta["optimizer_steps"] += 1
+    else:
+        key, value = {"initializer": ("init", str(tmp_path / "r12_input_pre_s0/initial.pt")),
+                      "teacher": ("distill", "ENS6"), "valid_fit": ("train_on_valid", "A"),
+                      "valid_eval": ("no_valid_eval", False), "batch": ("batch", 64),
+                      "loss": ("loss", "corr"), "augmentation": ("seq_mixup", True)}[fault]
+        meta["args"][key] = value
+    with pytest.raises(ValueError, match="recipe and initializer"):
+        evaluation.validate_target_recipe("ssl_s0", meta, cohort)
 
 
 def test_input_screen_binds_metrics_final_checkpoint_cohort_and_metadata(monkeypatch, tmp_path):
@@ -250,12 +287,15 @@ def test_input_screen_binds_metrics_final_checkpoint_cohort_and_metadata(monkeyp
 
 def screen_receipt_fixture(tmp_path):
     cohort = cohort_fixture()
-    statistics = passing_summary()
+    chains = np.array([1, 1, 2, 3, 4])
+    values = correlation_moments([[.6, .59, .58]])
+    statistics = paired_summary(values, chains, [0])
     sources = {"protocol_sha256": "b" * 64, "code_sha256": {"synthetic.py": "c" * 64}}
     checkpoints = {f"{arm}_s0": {"checkpoint_sha256": f"hash_{arm}", "run": f"r12_input_{arm}_s0"} for arm in ARMS}
     inputs = {"sha256": "input_hash", "metrics": input_metrics()}
     moments = tmp_path / "screen.npz"
-    np.savez_compressed(moments, ids=cohort.holdout_ids, seeds=[0], arms=ARMS)
+    np.savez_compressed(moments, ids=cohort.holdout_ids, seeds=[0], arms=ARMS,
+                        modes=["p3", "all"], chains=chains, moments=values)
     receipt = {"schema_version": 1, "experiment": evaluation.EXPERIMENT, "phase": "screen", "passed": True,
                "cohort_sha256": cohort.receipt["plan_sha256"], "sources": sources, "input_screen": inputs,
                "checkpoints": checkpoints, "statistics": statistics,
@@ -263,12 +303,14 @@ def screen_receipt_fixture(tmp_path):
                "moments": {"path": str(moments), "sha256": evaluation.digest(moments)}}
     path = tmp_path / "screen.json"
     path.write_text(json.dumps(receipt))
-    return path, receipt, cohort, checkpoints, sources, inputs
+    return path, receipt, cohort, checkpoints, sources, inputs, chains
 
 
-@pytest.mark.parametrize("fault", ["none", "missing", "failed", "cohort", "source", "checkpoint", "gate", "artifact", "ids"])
+@pytest.mark.parametrize("fault", ["none", "missing", "failed", "cohort", "source", "checkpoint", "gate",
+                                  "artifact", "ids", "chains", "modes", "missing_moments", "failing_moments",
+                                  "stale_statistics"])
 def test_confirmation_requires_an_unchanged_recorded_passed_screen(tmp_path, fault):
-    path, receipt, cohort, checkpoints, sources, inputs = screen_receipt_fixture(tmp_path)
+    path, receipt, cohort, checkpoints, sources, inputs, chains = screen_receipt_fixture(tmp_path)
     if fault == "missing":
         path = None
     elif fault == "failed":
@@ -284,17 +326,27 @@ def test_confirmation_requires_an_unchanged_recorded_passed_screen(tmp_path, fau
         receipt["statistics"]["comparisons"]["base"]["mean"]["p3"]["mean"] = .0001
     elif fault == "artifact":
         receipt["moments"]["sha256"] = "wrong"
-    elif fault == "ids":
-        np.savez_compressed(receipt["moments"]["path"], ids=[99], seeds=[0], arms=ARMS)
+    elif fault in ("ids", "chains", "modes", "missing_moments", "failing_moments"):
+        with np.load(receipt["moments"]["path"]) as original:
+            saved = {key: original[key] for key in original.files}
+        if fault == "missing_moments":
+            del saved["moments"]
+        elif fault == "failing_moments":
+            saved["moments"] = correlation_moments([[.55, .59, .58]])
+        else:
+            saved[fault] = {"ids": [99], "chains": [1, 2, 2, 3, 4], "modes": ["all", "p3"]}[fault]
+        np.savez_compressed(receipt["moments"]["path"], **saved)
         receipt["moments"]["sha256"] = evaluation.digest(receipt["moments"]["path"])
+    elif fault == "stale_statistics":
+        receipt["statistics"]["scores"]["0"]["ssl"]["p3"]["mean"] += .01
     if path is not None:
         path.write_text(json.dumps(receipt))
     if fault == "none":
-        result = evaluation.verify_screen_receipt(path, cohort, checkpoints, sources, inputs)
+        result = evaluation.verify_screen_receipt(path, cohort, checkpoints, sources, inputs, chains)
         assert result["sha256"] == evaluation.digest(path)
     else:
         with pytest.raises(ValueError):
-            evaluation.verify_screen_receipt(path, cohort, checkpoints, sources, inputs)
+            evaluation.verify_screen_receipt(path, cohort, checkpoints, sources, inputs, chains)
 
 
 def test_missing_screen_receipt_stops_before_metadata_rows_or_gpu(monkeypatch, tmp_path):
