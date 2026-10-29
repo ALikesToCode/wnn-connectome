@@ -1,0 +1,64 @@
+# First-place investigation — 2026-10-29
+
+The objective is now verified first place. The public leaderboard is feedback, not
+proof of a final win: the official rules determine winners on a separate private
+dataset. Do not close the objective on a local score, a diagnostic, or an upload.
+
+## Official checkpoint
+
+The account check around 10:01 UTC shows rank **83/5572**, best **0.66442**, first
+**0.67450**, second **0.67444**, and third **0.67387**. The gap to first is **0.01008**.
+Today's two scores remain 0.66442 and 0.66405, both with scoring time 25m41s.
+The account shows **2/5 today**, with no submission still scoring. No additional
+upload was made; three slots remain reserved for a qualified improvement.
+
+The rules and FAQ were read again in the authenticated browser. They confirm:
+
+- Only the supplied train/validation data; no private sharing between participants.
+- Deterministic causal inference with state reset on each sequence, including warmup.
+- One CPU core, 16 GB RAM, no GPU, and 60 minutes for the complete scoring run.
+- A hidden test mask; evaluate additional held-out moments, not only the visible mask.
+- Five submissions daily, shared within a team. Team formation ends November 1 at
+  23:59 UTC; joining is final. No team action or contact is authorized by this experiment.
+
+Retain the stricter operational limit of about 40 minutes standalone and at most
+two submissions scoring concurrently. Local correctness and CPU parity must pass
+before an export can enter the submission plan.
+
+Sources: [leaderboard](https://wundernn.io/connectome/leaderboard),
+[rules](https://wundernn.io/connectome/docs/rules),
+[FAQ](https://wundernn.io/connectome/docs/faq).
+Browser receipt: `runs/r11_first_place/standing_20261029_1001_utc.json`.
+
+## Candidate discovery
+
+Independent reviews of the training objective and causal representation are in
+progress. Their conclusions have not yet been returned or used. Previous negative
+results remain binding for the tested recipes, but do not establish a universal
+causal limit or prove that a frozen linear probe captures an end-to-end mechanism.
+
+One literature direction concerns explicit uncertainty in recurrent state estimation:
+
+- [Recurrent Kalman Networks](https://proceedings.mlr.press/v97/becker19a/becker19a.pdf)
+  use a learned latent observation, uncertainty, locally linear transitions, and
+  factorized observation-memory covariance. This makes the update inexpensive without
+  a dense matrix inverse. The paper mainly establishes uncertainty estimation and
+  modest prediction improvements on state-estimation tasks, not financial regression.
+- [Switching Recurrent Kalman Networks](https://arxiv.org/html/2111.08291v2) model
+  multimodal dynamics. Their trajectory-mode argument does not establish an advantage
+  for this deterministic weighted conditional-mean forecast.
+- [Discriminative Kalman filtering](https://arxiv.org/abs/1608.06622) motivates learning
+  a low-dimensional state conditional on high-dimensional observations. Consecutive
+  GRU predictions already share history and cannot simply be treated as independent
+  measurements; doing so would count the same evidence repeatedly.
+
+These are hypotheses, not a chosen training run. Simple prediction smoothing already
+failed locally. A filtering experiment would need to identify a distinct mechanism,
+avoid repeated-observation evidence inflation, preserve useful fast updates, and beat
+a matched control. It must be specified before inspecting its evaluation outcomes.
+
+The broad gateway query returned unrelated cached Hawkes material, which was excluded.
+Focused gateway retrieval supplied the papers above; the RKN main text was available,
+the switching paper was truncated in its methodology, and the original discriminative
+filter was available as an abstract. No external dataset or participant solution was
+used. Retrieval evidence: `runs/r11_first_place/research_receipt.json`.

@@ -1410,6 +1410,12 @@ export or submission follows. Details and provenance: `RESEARCH_20261029_AREA_RE
 No additional public upload was made. The remaining three October 29 slots stay reserved;
 the top-three objective remains unachieved. The last official account check is still 06:31 UTC.
 
+First-place checkpoint, 2026-10-29 around 10:01 UTC: objective raised to **verified first
+place**. The live account is **83/5572**, best **0.66442**, first **0.67450** (gap **0.01008**).
+Today's two scores and 25m41s scoring times are unchanged; **2/5 today**, none still scoring.
+No additional upload; three slots stay reserved. The previous failed screen does not close
+the objective. See `RESEARCH_20261029_FIRST.md` for the current investigation and rule check.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as

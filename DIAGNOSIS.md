@@ -2,6 +2,12 @@
 
 ## Decision
 
+Current objective: **verified first place**, raised on October 29. At the fresh account
+check around 10:01 UTC the rank is **83/5572**, best **0.66442**, first **0.67450**, a
+**0.01008** gap. Two daily submissions are used and three remain reserved. The target
+is unachieved; the prior top-three route map below is historical research context.
+See [the first-place investigation](RESEARCH_20261029_FIRST.md).
+
 Optimize for a prize-winning improvement, not preservation of a non-prize rank. Keep the current
 production artifacts immutable while using bounded, falsifiable experiments to choose a redesign.
 There is no measured winning replacement yet. The best recorded public recipe remains
