@@ -48,6 +48,7 @@ from connectome.moments import (
 )
 from connectome.objectives import weighted_histogram_loss
 from connectome.online_teacher import load_teacher, teacher_outputs
+from connectome.state_replay import ChunkReplay, validate_state_replay
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
 # valid half B: never used by scripts/mask_model.py, so row-weighted runs are compared on it
@@ -293,6 +294,8 @@ def main():
                     help="train-only block ZCA optimizer coordinates; ordinary checkpoint and inference")
     ap.add_argument("--input-whiten-floor", type=float, default=0.01,
                     help="minimum covariance eigenvalue as a fraction of the block maximum")
+    ap.add_argument("--state-replay", type=int, default=0,
+                    help="refresh carried state with this many consumed chunks after each update (plain FP32 GRU)")
     ap.add_argument("--holdout", type=int, default=400)
     ap.add_argument("--train-on-valid", default="", help="add valid sequences to training: all | A | B")
     ap.add_argument("--valid-repeat", type=int, default=1, help="times each added valid sequence is seen per epoch")
@@ -344,6 +347,9 @@ def main():
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    if args.state_replay < 0 or (args.state_replay and (args.micro_batch or args.event_aux
+                                                       or args.feat_kd_dim or args.amp != "none")):
+        ap.error("--state-replay needs a nonnegative chunk count and FP32 without microbatches or auxiliary hooks")
     if (args.instrument_memory < 0 or (not args.instrument_memory and args.instrument_clock != "event")
             or (args.instrument_memory and (args.rnn != "gru" or args.no_diff or args.event_rnn or args.drop_cols))):
         ap.error("--instrument-memory needs GRU with differences, no --event-rnn/--drop-cols; "
@@ -437,9 +443,6 @@ def main():
     teacher = load_teacher(args.online_teacher, device) if args.online_teacher else None
     if args.feat_kd_dim > (teacher.head1.out_channels if teacher is not None else 0):
         ap.error("--feat-kd-dim cannot exceed the teacher's feature width")
-    out = RUNS / args.name
-    out.mkdir(parents=True, exist_ok=True)
-
     cfg = ModelConfig(
         feat_diff=not args.no_diff,
         ema_alphas=tuple(float(a) for a in args.ema.split(",") if a),
@@ -457,7 +460,14 @@ def main():
                                  ("lattice_aux", args.lattice_aux))
                if v or (k == "min_gru_tau_max" and args.rnn == "mingru")},
     )
+    try:
+        validate_state_replay(cfg, args.state_replay)
+    except ValueError as e:
+        ap.error(str(e))
+    out = RUNS / args.name
+    out.mkdir(parents=True, exist_ok=True)
     model = SeqModel(cfg).to(device)
+    replay = ChunkReplay(model, args.state_replay) if args.state_replay else None
     n_params = sum(p.numel() for p in model.parameters())
 
     t_name = args.distill or (schedule[0] if schedule else None)
@@ -657,8 +667,12 @@ def main():
                     mixed = (target, weight)
                     mixed_batches += 1
             state = None
+            if replay is not None:
+                replay.reset()
             for s in range(0, T, args.chunk):
                 xc, yc = x[:, s:s + args.chunk], y[:, s:s + args.chunk]
+                if replay is not None:
+                    replay.remember(xc, state)
                 lo = max(0, WARMUP - s)
                 opt.zero_grad(set_to_none=True)
                 if args.micro_batch:
@@ -742,6 +756,8 @@ def main():
                             pe.lerp_(pm, 1 - d)
                 if not args.micro_batch:
                     state = detach(state)
+                if replay is not None and s + xc.shape[1] < T:
+                    state = replay.refresh()
                 run_loss += loss.item()
                 n_loss += 1
             if bi % 10 == 0:
