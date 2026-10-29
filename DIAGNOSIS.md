@@ -8,6 +8,13 @@ check at 11:01 UTC the rank is **84/5574**, best **0.66442**, first **0.67450**,
 is unachieved; the prior top-three route map below is historical research context.
 See [the first-place investigation](RESEARCH_20261029_FIRST.md).
 
+Staged future-input pretraining also fails its fixed screening gate. Despite 56.2%
+lower input-prediction error than persistence, its final target P3 score loses
+0.00112019 to four label epochs and 0.00250387 to the two-plus-four label control.
+All-row gains do not override those losses. No reserved-cohort or B evaluation,
+confirmation seeds, export or submission follows. See
+[the result and uncertainty](RESEARCH_20261029_INPUT_PRETRAINING_RESULTS.md).
+
 The October 29 label-half replacement also fails its fixed local gate. Across three
 fresh base-matched pairs, replacing raw labels with LA64 gives +0.0001799 masked B
 (required +0.0007), an interval crossing zero, and losses in every all-row B and

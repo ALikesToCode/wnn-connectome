@@ -1459,6 +1459,20 @@ The full suite at `337f895` passed 924 tests in 208.13s (two warnings), recorded
 `runs/r11_first_place/main_preflight_tests.log`. No new candidate or submission;
 the three reserved slots and existing decision rules stay unchanged.
 
+Staged input pretraining, 2026-10-29: the fixed seed-zero comparison is complete.
+Two input-only epochs predict future input-window changes 56.2% better than persistence,
+but four subsequent label epochs give P3-weighted screening WP **0.66812229**, versus
+**0.66924248** for four label epochs and **0.67062615** for two plus four label epochs.
+Differences -0.00112019 / -0.00250387 fail both +0.001 gates and per-target conditions.
+All-row differences are positive (+0.00201811 / +0.00105204), which does not rescue
+the failed primary conditions. Shared-chain intervals include zero; this rejects the
+fixed recipe, not all self-supervision. The 200-sequence reserved cohort and B remain
+unopened, no confirmation seeds or export follow, and no submission slot is used.
+Five stages took 13m24s on the 5090. Full suite: **1,076 passed**, two existing warnings.
+Protocol/result: `RESEARCH_20261029_INPUT_PRETRAINING.md` and
+`RESEARCH_20261029_INPUT_PRETRAINING_RESULTS.md`; receipts: `runs/r12_input_pretraining/`.
+First place remains unachieved and the three public slots remain reserved.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
