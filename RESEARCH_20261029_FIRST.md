@@ -91,3 +91,42 @@ state; a new information pathway or a justified regularization effect would be n
 This is an applicability limitation, not a measured rejection of nonlinear dynamics models.
 No additional experiment was selected from the paper. Evidence and retrieval gaps are in
 `runs/r11_first_place/label_half_literature_receipt.json`.
+
+## Completed follow-ups and current allocation
+
+The supplied-data input-pretraining experiment is now complete. It learns its
+input objective, reducing prediction error by 56.2 percent versus persistence,
+but loses 0.00112 and 0.00250 on the primary target score against its two controls.
+The fixed screen fails; the reserved cohort and validation were not opened.
+See [the measurements](RESEARCH_20261029_INPUT_PRETRAINING_RESULTS.md).
+
+The learned error-feedback memory experiment also completed. Its CPU overhead
+passes the fixed limits, but its target score loses 0.01093/0.00529 to the base in
+two adapter-held-out cohorts. Both intervals exclude zero on the harmful side.
+It beats a weaker memory control, which does not meet the base-relative criterion.
+See [the measurements](RESEARCH_20261029_FAST_MEMORY_RESULTS.md). Neither completed
+experiment qualifies for the three remaining public slots.
+
+A full-backbone class-routing proposal would repeat much of an earlier experiment.
+`gru128_ens6_ft_tick0..3` are separate complete GRU128x2 checkpoints, with no frozen
+parameters; all eight recurrent parameter tensors changed in every specialist.
+Each received two full resampled epochs on its class with LA16ENS, alpha 1 and
+lr 0.0003. `scripts/class_route_eval.py` selects a whole specialist using a causal
+first-99-row router. Its pooled gain was only +0.00057, with class-3 gain +0.00063.
+The production routing runtime was not certified. These were whole-model
+fine-tunes, not shared-body readout heads.
+
+From-scratch specialists remain untested. A fair experiment would compare pooled
+and independent models with the same class-homogeneous batches, data exposure
+and schedules. No retained measurement currently demonstrates that pooling during
+representation formation causes a recoverable loss of the required size. A poor
+class-3 score is insufficient evidence for finer causal subgroups. Likewise, the
+gradient-horizon diagnostic measured omitted derivatives and failed an allocation
+gate; it did not measure harmful overlap training or establish a useful Adam step.
+
+No further full-model experiment is selected from these findings. This is an
+allocation decision under limited evidence, not a claim that the causal optimum
+has been reached. Preserve the existing production model and the remaining
+submission slots; do not relabel one of the failed fixed recipes as a new route.
+The verified-first-place objective remains open. No team contact, joining,
+participant-code inspection, or external-data acquisition has occurred.
