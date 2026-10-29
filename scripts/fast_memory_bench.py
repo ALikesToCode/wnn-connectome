@@ -18,7 +18,12 @@ import torch
 
 from connectome.engine import MEAN, STD, PredictionModel
 from connectome.fast_memory import FastMemory
-from connectome.fast_memory_cpu import PARAMETER_SIZE, STATE_SIZE, FastMemoryCPU, MemoryPredictionModel
+from connectome.fast_memory_cpu import (
+    PARAMETER_SIZE,
+    STATE_SIZE,
+    FastMemoryCPU,
+    MemoryPredictionModel,
+)
 from tools.utils import DataPoint
 
 ROOT = Path(__file__).resolve().parents[1]
