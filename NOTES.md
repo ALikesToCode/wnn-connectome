@@ -1324,6 +1324,12 @@ recipe replacement still needs at least +0.0015 paired mean over three matched
 seeds. Follow this one submission to a terminal result and record its scoring time.
 Preflight receipt: `runs/submission_checks/20261029_2321_la16_before.json`.
 
+Submitted at 23:24 UTC: `gru128_la16e6_ftall.zip`, ID `1xzkyda3`. The page
+confirms successful upload, 3/5 today and 23 total; no score yet. One submission
+is active. Do not upload it again. The displayed local timestamp has a date
+rollover inconsistency; use the observed UTC time in the receipt:
+`runs/submission_checks/20261029_2324_la16_submitted.json`.
+
 ## Submission plan, 2026-10-28/29 UTC (public seed noise)
 
 Purpose: measure how much the public score moves by seed alone for the current best recipe, so later paired
