@@ -1401,6 +1401,15 @@ Final check, 2026-10-29 06:31 UTC: rank **81/5565**, best **0.66442**, third **0
 all three remaining slots are reserved because no tested follow-up qualifies. The top-three goal
 is not achieved. Receipt: `runs/submission_checks/20261029_0631_utc.json`.
 
+Signed-area follow-up, 2026-10-29 07:09 UTC: the separately pre-registered 64-transition
+cross-instrument area screen failed on both new fitting-train evaluation cohorts. Gains versus
+the frozen base are **-0.0011434 / -0.0004743**, below the fixed +0.002 gate; all four control
+gain and confidence-interval gates fail as well. This is a fitting-data diagnostic, not a public
+or B score. Park this fixed representation; no recurrent training, window/projection sweep,
+export or submission follows. Details and provenance: `RESEARCH_20261029_AREA_RESULTS.md`.
+No additional public upload was made. The remaining three October 29 slots stay reserved;
+the top-three objective remains unachieved. The last official account check is still 06:31 UTC.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as

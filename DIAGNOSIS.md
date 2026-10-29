@@ -23,8 +23,8 @@ for the old pending read-only architecture audit; no unreturned conclusions were
 
 Position: best public 0.66442, rank 81/5565 on 2026-10-29 at 06:31 UTC. Third is 0.67387 and first
 0.67450, leaving gaps of 0.00945 and 0.01008. Today's train-label probe scored 0.66405 and failed its
-unchanged 0.6650 advancement gate. The matched warmup, causal-scale and fixed-prefix context
-follow-ups did not establish a qualified improvement. Three daily slots remain reserved;
+unchanged 0.6650 advancement gate. The matched warmup, causal-scale, fixed-prefix context and
+signed-area follow-ups did not establish a qualified improvement. Three daily slots remain reserved;
 no measured route closes the top-three gap.
 See RESEARCH_20261029_PUBLIC_FOLLOWUP.md for the public receipts, controls and fixed decisions.
 
@@ -37,6 +37,7 @@ See RESEARCH_20261029_PUBLIC_FOLLOWUP.md for the public receipts, controls and f
 | Shorter final-stage warmup | **Matched control negative** (2026-10-29) | 0.03 versus 0.10 changes masked B -0.0000054, holdout +0.0000028 | No measured benefit | Retain original control schedule |
 | Causal-scale branch during valid-A fine-tuning | **Fixed test closed** (2026-10-29) | Raw-path-preserving normalization gains +0.000043 B versus ordinary, +0.000045 versus equal-size control; fixed gates fail | No qualified gain | No horizon sweep, replication, export or submission |
 | First-99-row prefix summary interacting with frozen hidden state | **Fixed fitting-data screen closed** (2026-10-29) | Two chain-disjoint evaluation cohorts lose 0.000550 / 0.001224 versus base; additive, shuffled and hidden-product gates fail | No qualified gain | No recurrent training or prefix/dimension sweep from this evidence; this is not a universal context-information limit |
+| Explicit cross-instrument signed area over 64 transitions | **Fixed fitting-data screen closed** (2026-10-29) | Two new chain-disjoint evaluation cohorts lose 0.001143 / 0.000474 versus base; common, symmetric, shuffled-order and hidden-product gates fail | No qualified gain | Park the fixed basis; no training, window/projection sweep, export or submission; see RESEARCH_20261029_AREA_RESULTS.md |
 | Wider, more diverse privileged-teacher portfolio | Downgraded | ENS6 was already Caruana-selected from 25 small students; the ENS6R student kept ~10% of its capacity-driven teacher gain | small | Only with new members a GRU128 can copy (new objectives or information, not width); each must add >= 0.0005 A-selected teacher B |
 | One-layer GRU256 / 128, GRU224 / 96, GRU96 pair | **Closed, negative** (2026-10-29) | All fit the budget; after the matched valid-A fine-tune -0.0003 to -0.0015 B vs GRU128, pair -0.0007; one layer of 256 loses the width gain on LA16ENS | 0 | None |
 | Low-rank recurrence, native int8/BF16 kernels | Closed with the above | Enablers only, and no deployable shape beats GRU128 | 0 | None |
