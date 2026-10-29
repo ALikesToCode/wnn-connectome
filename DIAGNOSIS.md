@@ -372,14 +372,19 @@ not a submission and does not establish a causal Bayes limit.
    may change the CPU trade-off, but GRU256's over-budget timing is not a proof all bigger states are
    impossible. Conversely, faster kernels are not accuracy gains, and minGRU/time-constant variants
    already failed. Benchmark actual single-row CPU cost before a long training investment.
-4. **Backward-gradient horizon: diagnostic still needed (2026-10-29).** A full ordinary-training audit
+4. **Backward-gradient horizon: screen rejected (2026-10-29).** A full ordinary-training audit
    confirmed stale carried state and selected eight replayed chunks using fitting inputs only. The
    matched six-epoch replay treatment then lost 0.000178 on B and 0.000055 on masked all-valid; do not
    advance it. The older 2,000-row-chunk trial halved optimizer updates (3,160 versus 6,320), changed
    supervised normalization windows, and predates ENS6. It did not isolate cross-boundary gradient
-   reach at a fixed update cadence. Next measure omitted gradients at fixed current-weight states
-   and identical supervised suffixes before deciding on overlapping backward spans. Full evidence,
-   limitations and protocol: [RESEARCH_20261029_STATE.md](RESEARCH_20261029_STATE.md).
+   reach at a fixed update cadence. A new frozen-weight diagnostic isolates omitted gradients at
+   identical current-weight states and supervised suffixes. All parity controls pass; however, only
+   three of six early-checkpoint windows meet the 10% block-difference threshold, below the
+   predeclared four. The signed aggregate passes, and final-weight effects persist, but neither
+   rescues failed early eligibility. No overlapping-backward treatment advances on this evidence.
+   This rejects the screening decision, not all possible gradient-horizon improvements. Evidence:
+   [state replay](RESEARCH_20261029_STATE.md) and
+   [gradient screen](RESEARCH_20261029_GRADIENT.md).
 
 Do not repeat generic mixup, an event-prediction auxiliary, a wider GRU, a class-only fine-tune,
 new marginal histogram bins, or static sequence-summary calibration without a genuinely different

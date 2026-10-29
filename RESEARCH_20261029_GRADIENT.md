@@ -78,4 +78,60 @@ updates. Relative differences are unstable for tiny gradients. A 4,000-row
 reference is not full BPTT for later windows, and a final model may already have
 adapted to truncation. These limits remain even if the screening rule passes.
 
-Real-data diagnostic results and final full-suite verification are pending.
+## Result: do not advance overlapping-backward training
+
+Both real-data probes completed at `2559889`. Every prediction, loss, repeat-gradient
+and partition-reconstruction control passed, and all parameters and buffers stayed
+unchanged. Each probe took about 3.6 seconds of measured computation and allocated
+at most 653,334,016 GPU bytes. These are diagnostic measurements, not scorer timings.
+
+The early checkpoint qualifies in **three of six** noninitial windows, below the
+required four. The largest input/GRU relative differences are 9.41%, 13.31%, 19.75%,
+7.21%, 23.93% and 3.77%, ordered by batch then suffix start. Both batches contribute
+qualifying windows, and the signed aggregate passes its separate threshold:
+
+| Parameter block | Early signed aggregate difference | Final signed aggregate difference |
+|---|---:|---:|
+| Input projection | 8.97% | 11.28% |
+| First GRU | 10.49% | 24.88% |
+| Second GRU | 16.61% | 29.06% |
+
+The final checkpoint qualifies in six of six windows, but the protocol explicitly
+prevents it from rescuing the early screen. A 1,000-row prefix leaves at most 20%
+of the early zero-versus-reference difference in all six windows and 14.58% in the
+signed aggregate. That coverage also cannot rescue failed eligibility. No prefix
+was selected for training; no overlap treatment, new seed, fine-tune or submission
+was run. The result rejects advancement under this screen, not the existence of
+truncation bias or every possible overlap recipe.
+
+Evidence: [early report](runs/r7_gradient_horizon/early_v2.json),
+[final report](runs/r7_gradient_horizon/final_v2.json),
+[gate receipt](runs/r7_gradient_horizon/gate_result.json), and
+[reproducible gate calculation](runs/r7_gradient_horizon/evaluate_gate.py).
+The reports reference checksummed raw signed aggregate vectors. The
+[interactive comparison](runs/r7_gradient_horizon/results.html) shows individual
+windows and parameter blocks. No validation inputs or labels were read.
+
+## CUDA entry-point correction and verification
+
+Initial real-data launches exited before computation: the allocator API rejected
+an unindexed `torch.device("cuda")`. The CLI now resolves the current device before
+setting its memory cap. A failing CUDA regression test reproduced the issue;
+default and explicit device cases pass after the fix. Failed launch and regression
+logs remain in `runs/r7_gradient_horizon` alongside the successful reruns.
+
+The gateway retrieved the official
+[allocator documentation](https://docs.pytorch.org/docs/stable/generated/torch.cuda.memory.set_per_process_memory_fraction.html)
+and [source](https://github.com/pytorch/pytorch/blob/main/torch/cuda/memory.py), but
+did not verify their version against installed PyTorch 2.14.1. The installed source
+and real CUDA regression established this fix locally; no version match is inferred
+from the partial retrieval.
+
+Focused diagnostic tests: **43 passed**, including CUDA, in 5.08 seconds; Ruff
+passes. The full suite at `2559889` passes **587 tests, 2 existing warnings, 197.91 s**
+under `blade-testlock` with two compute threads. The warnings concern non-writable
+NumPy input in metric scoring and LightGBM sliced-array copying. Evidence:
+[full log](runs/r7_gradient_horizon/full_suite.log) and
+[verification receipt](runs/r7_gradient_horizon/verification.json).
+The changed source and test files are 117–393 lines each. The top-three goal
+remains open; neither a passing suite nor a gradient measurement is a score gain.
