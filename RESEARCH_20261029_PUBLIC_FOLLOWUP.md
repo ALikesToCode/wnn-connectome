@@ -203,9 +203,8 @@ daily-volatility forecasts also use different targets, horizons and metadata fro
 this competition. This supports separating static context pathways in a controlled
 test, not copying a full architecture or treating an attention model as validated.
 
-The gateway's indexed retrieval did not cover these particular mechanisms; explicit
-paper discovery through its Exa provider and direct reading of the primary papers
-resolved that coverage gap. No private code or data was included in the queries.
+These primary sources distinguish static context pathways from input normalization.
+Neither establishes their value in this competition setting.
 
 Freeze `runs/gru128_ens6_e6/last.pt`; require explicit train-only provenance with no
 initializer and the fixed 400-sequence holdout. Select 1,024 fitting-train sequences,
@@ -266,3 +265,60 @@ selected hyperparameters, per-sequence moments and fixed-gate outcomes. P3 is a 
 for the official mask; known chain links are incomplete; sampled-row uncertainty and
 the history of research choices are not covered by the chain confidence intervals.
 All three daily submission slots remain reserved pending separate qualification.
+
+## Fixed-prefix screen outcome
+
+The version-2 protocol completed without changing its cohort or selection rules.
+The eligible pool contained 10,051 fitting sequences after excluding the fixed 400
+holdout and 156 fitting sequences linked to its known chains. The four selected
+cohorts each contain 256 sequences; their chain counts are 213, 215, 197 and 216.
+Saved IDs match the preflight receipt, and no chain crosses a cohort boundary.
+
+| Frozen readout | Evaluation cohort 0 | Evaluation cohort 1 |
+|---|---:|---:|
+| Base | 0.682199 | 0.656451 |
+| Additive context | 0.681737 | 0.655371 |
+| Prefix interaction | 0.681650 | 0.655227 |
+| Within-class shuffled interaction | 0.681875 | 0.656169 |
+| Hidden-products control | 0.680938 | 0.654906 |
+
+The interaction loses 0.000550 and 0.001224 versus the base. Its paired chain-bootstrap
+95% intervals are [-0.002101, +0.000784] and [-0.002663, +0.000257]. It also loses to
+the additive and shuffled controls in both cohorts. Its gains over hidden products,
++0.000711 and +0.000321, miss the fixed +0.001 threshold, and both intervals cross
+zero. All gain and control-interval gates fail. Target 0 loses 0.001099 and 0.002425
+versus the base, also failing the per-target robustness condition.
+
+The early-row diagnostic does not rescue the result: interaction versus base changes
++0.000751 in cohort 0 and -0.002054 in cohort 1. These use only 632 and 634 sampled
+early rows, respectively, and were never selection criteria. The pooled main score
+changes -0.000971, but advancement requires both individual cohorts to pass. The
+context PCA retains about 49-50% of prefix-summary variance and hidden PCA about
+81% of hidden variance; these descriptive fractions are not predictive gain.
+
+**Park this fixed prefix-summary/readout proposal.** No recurrent-model training,
+prefix-length or dimension sweep, export or public submission follows. The result
+does not rule out every context representation or recurrent-conditioning mechanism.
+It establishes no qualified replacement and leaves all three public slots reserved.
+
+Evidence: `runs/r9_public_followup/prefix_context_plan_v2.json`,
+`prefix_context_preflight.json`, `prefix_context_screen.json`,
+`prefix_context_screen.npz`, and `prefix_context_screen_run.log` in the same directory.
+The GPU screen ran at source commit `b7e5c0b` in 28.90 seconds, with about 472 MiB peak
+allocated GPU memory. The archive retains sampled rows, preprocessing, coefficients,
+permutations and per-sequence moments; the JSON records its hash and the fixed gates.
+
+The first launch stopped before experiment-data access because the memory-limit API
+rejected an implicit CUDA device. The CLI now resolves that alias to device zero explicitly.
+Two regression cases reproduced that error before correction; all 32 focused checks
+then passed. The full suite collected at `16abcfb` passed 788 tests with two existing
+warnings in 217.18 seconds. The subsequent one-line device correction is covered by
+the focused checks and the completed real GPU run. Ruff passes. Source files are
+233 and 301 lines, and the focused test file is 366 lines. Verification details,
+source hashes and the retained failed-launch evidence are in
+`runs/r9_public_followup/prefix_context_verification.json`.
+
+Final official check, 2026-10-29 06:31 UTC: rank 81/5565, best 0.66442, third 0.67387,
+gap 0.00945; 2/5 submissions used, 22 total, none scoring. The two scores and their
+prediction/advancement outcomes are unchanged. No additional upload was made. Receipt:
+`runs/submission_checks/20261029_0631_utc.json`. The top-three objective is unachieved.

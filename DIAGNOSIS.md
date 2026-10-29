@@ -5,8 +5,8 @@
 Optimize for a prize-winning improvement, not preservation of a non-prize rank. Keep the current
 production artifacts immutable while using bounded, falsifiable experiments to choose a redesign.
 There is no measured winning replacement yet. The best recorded public recipe remains
-`gru128_ens6_ftall_s2` (0.66442; earlier seeds 0.66404 / 0.66403), rank 81/5564 at 2026-10-29
-05:43 UTC. Seed 0 uses a different fine-tune warmup from seeds 1/2. This small sample does not estimate
+`gru128_ens6_ftall_s2` (0.66442; earlier seeds 0.66404 / 0.66403), rank 81/5565 at 2026-10-29
+06:31 UTC. Seed 0 uses a different fine-tune warmup from seeds 1/2. This small sample does not estimate
 the full seed-noise distribution, and the public/private relationship is unknown.
 
 The first executed direction is a gradient-allocation and intermediate-representation audit. Both
@@ -21,10 +21,11 @@ for the old pending read-only architecture audit; no unreturned conclusions were
 
 ## Route map to a top-three score (2026-10-29)
 
-Position: best public 0.66442, rank 81/5564 on 2026-10-29 at 05:43 UTC. Third is 0.67387 and first
+Position: best public 0.66442, rank 81/5565 on 2026-10-29 at 06:31 UTC. Third is 0.67387 and first
 0.67450, leaving gaps of 0.00945 and 0.01008. Today's train-label probe scored 0.66405 and failed its
-unchanged 0.6650 advancement gate. The matched warmup and causal-scale follow-ups did not establish a
-qualified improvement. Three daily slots remain reserved; no measured route closes the top-three gap.
+unchanged 0.6650 advancement gate. The matched warmup, causal-scale and fixed-prefix context
+follow-ups did not establish a qualified improvement. Three daily slots remain reserved;
+no measured route closes the top-three gap.
 See RESEARCH_20261029_PUBLIC_FOLLOWUP.md for the public receipts, controls and fixed decisions.
 
 | Route | Status | Evidence | Plausible public upside | Next action |
@@ -35,6 +36,7 @@ See RESEARCH_20261029_PUBLIC_FOLLOWUP.md for the public receipts, controls and f
 | Train-label stage (`gru128_ens6_trlab_ftall`) | **Closed by public gate** (2026-10-29) | Public 0.66405 below fixed 0.6650; matched-warmup local B +0.000283 has a chain interval crossing zero | No qualified gain | Drop stage; no replicate |
 | Shorter final-stage warmup | **Matched control negative** (2026-10-29) | 0.03 versus 0.10 changes masked B -0.0000054, holdout +0.0000028 | No measured benefit | Retain original control schedule |
 | Causal-scale branch during valid-A fine-tuning | **Fixed test closed** (2026-10-29) | Raw-path-preserving normalization gains +0.000043 B versus ordinary, +0.000045 versus equal-size control; fixed gates fail | No qualified gain | No horizon sweep, replication, export or submission |
+| First-99-row prefix summary interacting with frozen hidden state | **Fixed fitting-data screen closed** (2026-10-29) | Two chain-disjoint evaluation cohorts lose 0.000550 / 0.001224 versus base; additive, shuffled and hidden-product gates fail | No qualified gain | No recurrent training or prefix/dimension sweep from this evidence; this is not a universal context-information limit |
 | Wider, more diverse privileged-teacher portfolio | Downgraded | ENS6 was already Caruana-selected from 25 small students; the ENS6R student kept ~10% of its capacity-driven teacher gain | small | Only with new members a GRU128 can copy (new objectives or information, not width); each must add >= 0.0005 A-selected teacher B |
 | One-layer GRU256 / 128, GRU224 / 96, GRU96 pair | **Closed, negative** (2026-10-29) | All fit the budget; after the matched valid-A fine-tune -0.0003 to -0.0015 B vs GRU128, pair -0.0007; one layer of 256 loses the width gain on LA16ENS | 0 | None |
 | Low-rank recurrence, native int8/BF16 kernels | Closed with the above | Enablers only, and no deployable shape beats GRU128 | 0 | None |

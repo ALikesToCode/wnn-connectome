@@ -1388,6 +1388,19 @@ in `RESEARCH_20261029_PUBLIC_FOLLOWUP.md`. No A/B or train-holdout scoring, recu
 export or public submission is authorized by a positive fitting-data screen alone. Three slots stay
 reserved; this is not a new submission candidate.
 
+Fixed-prefix outcome: both fitting-data evaluation cohorts fail. Interaction versus frozen base is
+-0.000550 / -0.001224; it loses to additive and within-class shuffled context, while its gains over
+hidden-product controls remain below +0.001 with intervals crossing zero. Both target-0 loss gates
+also fail. Park this exact prefix-summary/readout proposal: no recurrent training, dimension/prefix
+sweep, export or submission. Receipt: `runs/r9_public_followup/prefix_context_screen.json`; full
+protocol, results and verification: `RESEARCH_20261029_PUBLIC_FOLLOWUP.md`. Full suite at 16abcfb:
+788 passed; the later CUDA-device default fix passes 32 focused checks and the actual GPU screen.
+
+Final check, 2026-10-29 06:31 UTC: rank **81/5565**, best **0.66442**, third **0.67387**
+(gap 0.00945). Both new scores are unchanged, 2/5 today, 22 total, zero scoring. No further upload;
+all three remaining slots are reserved because no tested follow-up qualifies. The top-three goal
+is not achieved. Receipt: `runs/submission_checks/20261029_0631_utc.json`.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
