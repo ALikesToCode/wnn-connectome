@@ -30,7 +30,7 @@ independently found no measured route of that size (summaries in NOTES.md).
 |---|---|---|---|---|
 | Merge with a complementary team | Open; lead's decision; deadline **2026-11-01 23:59 UTC** | Blend algebra: at equal quality +0.003 needs weighted prediction correlation <= 0.982, +0.010 needs <= 0.941; ours correlate 0.995-0.999. Rules forbid private sharing before a merge and make joins final | The only route with a plausible +0.005-0.010 | Decide by 2026-10-31 on public scores and general approach only; after joining, measure correlation on a shared validation and keep each member's best single if the blend does not help; combined fit ~40 scorer min |
 | New causal direction/innovation information (quiet rows, class 3) | Open; no candidate | Sol r4: direction carries 94-98% of the lookahead gap; book-state memory and event-anchored lead features within +-0.0005 | Large if found; low probability | Only with a new representation idea, screened as a residual head on frozen ENS6 first |
-| Refreshed teacher ENS6R -> GRU128 | **Fixed recipe closed, negative** (2026-10-29) | Teacher +0.0008 B, but students +0.00007 base / -0.00005 after the fine-tune (three paired seeds) | No demonstrated gain | Do not repeat the recipe; a fitting-only residual decomposition can test what failed to transfer, without asserting a universal capacity limit |
+| Refreshed teacher ENS6R -> GRU128 | **Fixed recipe and continuation screen closed** (2026-10-29) | Teacher +0.0008 B, but students +0.00007 base / -0.00005 after the fine-tune (three paired seeds). Fitting-only paired retention is about one-third, but only one seed meets the predeclared continuation criteria | No demonstrated gain | Do not repeat the recipe or advance a continuation on this evidence; the diagnostic does not establish a universal capacity limit |
 | Train-label stage (`gru128_ens6_trlab_ftall`) | Packed; public probe 2026-10-29 | Train holdout +0.0008 | about +0.0002 | Scheduled submission |
 | Wider, more diverse privileged-teacher portfolio | Downgraded | ENS6 was already Caruana-selected from 25 small students; the ENS6R student kept ~10% of its capacity-driven teacher gain | small | Only with new members a GRU128 can copy (new objectives or information, not width); each must add >= 0.0005 A-selected teacher B |
 | One-layer GRU256 / 128, GRU224 / 96, GRU96 pair | **Closed, negative** (2026-10-29) | All fit the budget; after the matched valid-A fine-tune -0.0003 to -0.0015 B vs GRU128, pair -0.0007; one layer of 256 loses the width gain on LA16ENS | 0 | None |
@@ -116,17 +116,19 @@ for future changed recipes; do not rerun class-only specialists merely because c
 Artifacts: `runs/probes/gradient_{B,trainfit,holdout}_v1.json`. Measured core runtimes 5.4/6.8/7.3 s;
 peak GPU allocation about 3.3 GB. Runs used `blade-testlock`, two CPU compute threads and CUDA.
 
-### Confirmed audit issues that do not explain the best model
+### Audit issues and current repair status
 
-- Pure `--loss corr` calls `weighted_corr_loss(p, yy)` without the configured row weights
-  (`connectome/train.py:628`). The best recipe uses MSE. This unused-path bug remains recorded,
-  not promoted as a performance explanation and not silently changed in this investigation.
+- Pure `--loss corr` previously omitted configured row weights. Commit `d567e2d` repaired
+  that path, with a CUDA training regression in `tests/test_training_weights.py`. The final
+  683-test suite passes it. The best recipe uses MSE, so this repair does not explain or
+  improve its score. The earlier wording that this defect remained open was stale.
 - `best.pt` uses all-valid selection unless `--train-on-valid A`; all-valid fine-tuning also
   evaluates on its own training labels (`connectome/train.py:695`). All new probes explicitly use
   `last.pt` and refuse adapted checkpoints in the layer study.
-- Multi-source scheduler length floors the combined count while batching floors each source
-  separately. This can leave the schedule slightly short of its intended endpoint; it does not
-  affect the single-source baseline replay.
+- The multi-source scheduler previously floored the combined count while batching floored each
+  source separately. Commit `fc68947` introduced `optimizer_step_count`, matching complete
+  per-source batches and chunks with supervised rows. This is repaired and covered by the
+  final suite; the single-source baseline replay was unaffected by the original issue.
 
 ## Experiment 2: is useful information stranded before the final layer?
 
@@ -393,6 +395,14 @@ not a submission and does not establish a causal Bayes limit.
    new B-only all-row reporting confirms the existing train-label candidate's local gain
    after excluding known A-linked sequences. Neither result establishes public transfer.
    Evidence: [normalization screen and B evaluation](RESEARCH_20261029_NORMALIZER.md).
+6. **Refreshed-teacher increment retention: continuation screen rejected (2026-10-29).**
+   Two chain-disjoint fitting cohorts and three paired seeds retain a mean coefficient
+   of 0.329-0.340 along the new teacher direction, after affine effects are removed.
+   The deficit exceeds measured seed projection noise, but only one seed meets all
+   directional/error-fraction criteria in each cohort/target cell. No continuation
+   advances. This identifies a missing direction, not recoverable validation gain
+   or a universal capacity ceiling. Evidence:
+   [paired retention diagnostic](RESEARCH_20261029_RETENTION.md).
 
 Do not repeat generic mixup, an event-prediction auxiliary, a wider GRU, a class-only fine-tune,
 new marginal histogram bins, or static sequence-summary calibration without a genuinely different

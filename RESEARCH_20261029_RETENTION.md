@@ -81,3 +81,72 @@ Passing only justifies considering one matched continuation from existing ENS6
 students, against an ENS6 continuation control. A separate protocol and score
 gate are required before training. Failing keeps compression training closed.
 No result here authorizes a submission or establishes a recoverable score gain.
+
+## Measured result
+
+The extraction ran from committed source `e7480ec`, after protocol commit
+`1777816`. Both cohort hashes match the declared values. All eight models remained
+unchanged. Duplicate replay was bit-identical; the largest raw prediction difference
+between extraction/replay batch sizes was 1.43e-6, below 2e-5. The larger effect of
+fp16 rounding is retained in the numerical-error estimate: 3.73e-6 and 4.50e-6 RMS.
+The run took 16.53 seconds and used 1.43 GB peak GPU allocation.
+
+| Fitting cohort / target | Increment RMS after affine removal | Mean retention beta | Mean refreshed-error projection a1 | Mean error fraction along increment | Qualifying seeds |
+|---|---:|---:|---:|---:|---:|
+| 1 / t0 | 0.047140 | 0.339575 | -0.675181 | 26.370% | 1 of 3 |
+| 1 / t1 | 0.047145 | 0.329398 | -0.668255 | 25.459% | 1 of 3 |
+| 2 / t0 | 0.043016 | 0.337499 | -0.652574 | 24.650% | 1 of 3 |
+| 2 / t1 | 0.042368 | 0.337424 | -0.660732 | 24.820% | 1 of 3 |
+
+The teacher increment is material and the paired change retains approximately
+one-third of its coefficient after shift/scale effects are removed. This is a
+geometric coefficient on fitting rows, not a fraction of predictive alpha. The
+retention deficit exceeds twice the measured within-teacher seed projection in
+all four cells. The paired coefficient identity reconstructs to 5.56e-17 or better.
+
+**The continuation gate fails.** Only seed 0 clears the 25% error-fraction criterion
+in each cell; seeds 1 and 2 range from 22.43% to 24.43%. Cohort 2 also falls below
+the required mean fraction for both targets. The thresholds are not relaxed after
+measurement. No continuation, new seed, fine-tune, export or submission follows.
+The result identifies a reproducible missing teacher direction but does not show
+that correcting it improves generalization, or prove that model capacity caused it.
+
+Whole-chain bootstrap intervals use 127 and 126 observed chains, respectively.
+Their conditional mean-beta intervals lie roughly between 0.316 and 0.359. They
+do not replace the fixed gate or account for selection among past experiments.
+
+Artifacts: [full report](runs/r9_retention/retention_v1.json),
+[per-sequence moments](runs/r9_retention/retention_v1.moments.npz),
+[run output](runs/r9_retention/retention_v1.log), and
+[decision receipt](runs/r9_retention/gate_result.json). Checkpoint hashes, recipes,
+cohort IDs, bootstrap outputs and replay controls are retained in the report.
+
+## Official standing remains below the goal
+
+A fresh HTTP-200 retrieval of the official
+[leaderboard](https://wundernn.io/connectome/leaderboard), with cached responses
+disabled, at 2026-10-29 04:35 UTC shows `alikestocodes` at rank 92, score 0.66404.
+Third place is 0.67387, a gap of 0.00983. The
+[retrieval receipt](runs/r9_retention/leaderboard_snapshot.json) is retained.
+No official submission was made during these diagnostics. The top-three goal
+remains active and unachieved.
+
+## Verification
+
+At source commit `e7480ecc8d8101fd5ade98ac99212e1a534cdb20`, the complete suite passed
+**683 tests in 186.34 seconds**, with the same two existing NumPy/PyTorch and
+LightGBM warnings. No source changed during verification; only research-result
+documentation followed. Ruff passes for the retention extractor, arithmetic core
+and tests. All new files are below 300 lines, and no changed handwritten source
+exceeds 1,000 lines.
+
+The 40 focused checks cover literal weighted residualization, perfect/no/zero
+increment controls, gate failures from seed variation and orthogonal error,
+chain-bootstrap arithmetic, nonfinite and overflowing moments, packet rounding,
+fitting-cohort separation, state continuity and preservation of existing outputs.
+The existing correlation-row-weight and scheduler fixes also remain covered;
+their old open-defect descriptions in DIAGNOSIS.md were corrected.
+
+Evidence: [full-suite log](runs/r9_retention/full_suite.log) and
+[verification receipt](runs/r9_retention/verification.json). Production model and
+submission artifacts were not changed by these diagnostics.
