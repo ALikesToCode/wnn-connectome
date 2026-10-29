@@ -47,17 +47,40 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def checked_lineage(path, repository):
+    """Inspect initializer metadata; current hashes cannot prove historical bytes."""
+    path, repository = path.resolve(), repository.resolve()
+    seen, lineage = set(), []
+    while True:
+        if path in seen:
+            raise ValueError(f"initializer cycle at {path}")
+        seen.add(path)
+        meta = json.loads(path.with_name("meta.json").read_text())
+        args = meta["args"]
+        if args.get("train_on_valid") not in ("", "A"):
+            raise ValueError(f"{path} trained on B; cannot evaluate as a held-out candidate")
+        if args.get("holdout") != 400:
+            raise ValueError(f"{path} does not use the fixed 400-sequence train holdout")
+        if "init" not in args or not isinstance(args["init"], str):
+            raise ValueError(f"{path} lacks explicit initializer provenance")
+        lineage.append({"checkpoint": str(path), "current_sha256": sha256(path),
+                        "meta_sha256": sha256(path.with_name("meta.json")),
+                        "train_on_valid": args["train_on_valid"], "holdout": args["holdout"],
+                        "init": args["init"]})
+        if not args["init"]:
+            return lineage
+        path = (repository / args["init"]).resolve()
+
+
 def load_run(name, device):
     path = RUNS / name / "last.pt"
+    lineage = checked_lineage(path, RUNS.resolve().parent)
     meta = json.loads(path.with_name("meta.json").read_text())
-    if meta["args"].get("train_on_valid") not in ("", "A"):
-        raise ValueError(f"{name} trained on B; cannot evaluate as a held-out candidate")
-    if meta["args"].get("holdout") != 400:
-        raise ValueError(f"{name} does not use the fixed 400-sequence train holdout")
     ck = torch.load(path, map_location="cpu", weights_only=True)
     model = SeqModel(ModelConfig.from_json(ck["config"]))
     model.load_state_dict(ck["state_dict"], strict=True)
-    return model.to(device).eval(), {"checkpoint": str(path), "sha256": sha256(path), "meta": meta}
+    return model.to(device).eval(), {"checkpoint": str(path), "sha256": sha256(path),
+                                    "meta": meta, "initializer_lineage": lineage}
 
 
 def evaluate_run(name, valid, train, indices, unlinked, holdout, p3, device):
@@ -100,12 +123,15 @@ def main():
     p3 = np.asarray(train.Pa.mm[holdout], np.float32)
     report = {"git": git_sha(), "precision": "FP32, TF32 disabled", "n_B": len(indices),
               "source_sha256": {str(path): sha256(path) for path in
-                                sorted(Path("connectome").glob("*.py")) + [Path(__file__)]},
+                                sorted(Path("connectome").glob("*.py"))
+                                + [Path(__file__), Path("scripts/layer_probe.py")]},
               "n_unlinked_B": int(unlinked.sum()), "n_holdout": len(holdout),
               "chain_sha256": sha256(chain_path), "models": {}, "comparisons": [],
               "limitations": ["B is repeatedly reused, not a fresh confirmation set.",
                               "Known chain exclusions do not remove every dependence.",
-                              "P3-weighted train holdout is a proxy, not the official mask."]}
+                              "P3-weighted train holdout is a proxy, not the official mask.",
+                              "Initializer metadata is checked; historical init hashes were not recorded.",
+                              "Current ancestor hashes do not prove historical bytes or teacher data lineage."]}
     masked = {}
     for name in args.runs:
         report["models"][name], masked[name] = evaluate_run(

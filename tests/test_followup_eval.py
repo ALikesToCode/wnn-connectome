@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 
 from connectome.metric import weighted_pearson
-from scripts.followup_eval import moments, summary
 from scripts import followup_eval
+from scripts.followup_eval import moments, summary
 
 
 def test_masked_moments_match_global_metric_with_clipping_and_uneven_sequences():
@@ -59,3 +59,38 @@ def test_checkpoint_cohort_mismatch_fails_before_loading_weights(tmp_path, monke
     monkeypatch.setattr(followup_eval, "RUNS", tmp_path)
     with pytest.raises(ValueError, match="trained on B|fixed 400-sequence"):
         followup_eval.load_run("candidate", "cpu")
+
+
+def checkpoint(root, name, init="", split="A", holdout=400, filename="last.pt"):
+    run = root / "runs" / name
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "meta.json").write_text(json.dumps({"args": {
+        "train_on_valid": split, "holdout": holdout, "init": init}}))
+    path = run / filename
+    path.write_bytes(b"synthetic checkpoint bytes")
+    return path
+
+
+def test_initializer_chain_records_exact_checkpoint_and_relative_paths(tmp_path):
+    base = checkpoint(tmp_path, "base", split="", filename="best.pt")
+    leaf = checkpoint(tmp_path, "leaf", init="runs/base/best.pt")
+    lineage = followup_eval.checked_lineage(leaf, tmp_path)
+    assert [entry["checkpoint"] for entry in lineage] == [str(leaf), str(base)]
+    assert lineage[1]["current_sha256"] == followup_eval.sha256(base)
+
+
+@pytest.mark.parametrize("split,holdout", [("all", 400), ("B", 400), ("", 0)])
+def test_clean_leaf_cannot_hide_a_contaminated_ancestor(tmp_path, split, holdout):
+    checkpoint(tmp_path, "base", split=split, holdout=holdout)
+    leaf = checkpoint(tmp_path, "leaf", init="runs/base/last.pt")
+    with pytest.raises(ValueError, match="trained on B|fixed 400-sequence"):
+        followup_eval.checked_lineage(leaf, tmp_path)
+
+
+def test_initializer_cycles_and_missing_metadata_fail_closed(tmp_path):
+    leaf = checkpoint(tmp_path, "leaf", init="runs/leaf/../leaf/last.pt")
+    with pytest.raises(ValueError, match="initializer cycle"):
+        followup_eval.checked_lineage(leaf, tmp_path)
+    leaf = checkpoint(tmp_path, "leaf", init="runs/missing/last.pt")
+    with pytest.raises(FileNotFoundError):
+        followup_eval.checked_lineage(leaf, tmp_path)
