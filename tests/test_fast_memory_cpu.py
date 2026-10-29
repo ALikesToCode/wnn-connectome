@@ -76,6 +76,16 @@ def test_periodic_reset_preserves_the_raw_difference_history():
     assert np.max(np.abs(correct[528:] - wrong[528:])) > 1e-5
 
 
+@pytest.mark.parametrize("mode", ["delta", "hebbian"])
+@pytest.mark.parametrize("cut", [15, 16, 17, 511, 512, 513])
+def test_future_changes_preserve_prefix_at_block_and_window_boundaries(mode, cut):
+    model, raw, mean, std = scenario(mode, rows=560)
+    expected = stream(FastMemoryCPU(model.export_arrays(), mean, std, mode), raw)
+    raw[cut:] += 11
+    actual = stream(FastMemoryCPU(model.export_arrays(), mean, std, mode), raw)
+    np.testing.assert_array_equal(actual[:cut], expected[:cut])
+
+
 @pytest.mark.parametrize("fault", ["rank", "shape", "nonfinite", "std_zero", "std_negative", "mode"])
 def test_constructor_rejects_invalid_runtime_parameters(fault):
     model, _raw, mean, std = scenario(rows=2)

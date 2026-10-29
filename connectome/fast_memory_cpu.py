@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from connectome.engine import _jit, _step
+from connectome.engine import USE_BLAS, _jit, _step
 
 RANK = 8
 BLOCK_ROWS = 16
@@ -11,55 +11,96 @@ WINDOW_ROWS = 512
 KEY_WEIGHT, QUERY_WEIGHT, VALUE_WEIGHT = 448, 2240, 4032
 KEY_BIAS, QUERY_BIAS, VALUE_BIAS = 4928, 4936, 4944
 HEAD_WEIGHT, HEAD_BIAS, PARAMETER_SIZE = 4952, 4968, 4970
-STATE_SIZE = 571
+OUTPUT_START = 5960
+STATE_SIZE = 5963
+
+
+@_jit
+def _finish_block(delta, parameters, state):
+    """Project completed inputs together; none is read by an earlier prediction."""
+    memory = state[:64].reshape(8, 8)
+    covariance = state[64:128].reshape(8, 8)
+    cross = state[128:192].reshape(8, 8)
+    previous_key, work = state[192:200], state[5952:5960]
+    features = state[312:3896].reshape(16, 224)
+    differences = state[3896:5688].reshape(16, 112)
+    keys, values = state[5688:5816].reshape(16, 8), state[5816:5944].reshape(16, 8)
+    key_weight = parameters[KEY_WEIGHT:QUERY_WEIGHT].reshape(8, 224)
+    value_weight = parameters[VALUE_WEIGHT:KEY_BIAS].reshape(8, 112)
+    if USE_BLAS:
+        np.dot(features, key_weight.T, keys)
+        np.dot(differences, value_weight.T, values)
+    else:
+        for row in range(16):
+            for j in range(8):
+                key = value = np.float32(0)
+                for i in range(224):
+                    key += key_weight[j, i] * features[row, i]
+                for i in range(112):
+                    value += value_weight[j, i] * differences[row, i]
+                keys[row, j], values[row, j] = key, value
+    for row in range(16):
+        norm = np.float32(1e-6)
+        for j in range(8):
+            keys[row, j] += parameters[KEY_BIAS + j]
+            norm += keys[row, j] * keys[row, j]
+            values[row, j] = np.tanh(values[row, j] + parameters[VALUE_BIAS + j])
+        norm = np.sqrt(norm)
+        for j in range(8):
+            keys[row, j] /= norm
+        for i in range(8):
+            for j in range(8):
+                covariance[i, j] += previous_key[i] * previous_key[j]
+                cross[i, j] += values[row, i] * previous_key[j]
+        previous_key[:] = keys[row]
+    for i in range(8):
+        for j in range(8):
+            correction = np.float32(0)
+            if delta:
+                for k in range(8):
+                    correction += memory[i, k] * covariance[k, j]
+            work[j] = (np.float32(.95) * memory[i, j]
+                       + np.float32(.5 / BLOCK_ROWS) * (cross[i, j] - correction))
+        # Every correction column uses the old row, before replacing that row.
+        memory[i, :] = work
+    covariance[:] = np.float32(0)
+    cross[:] = np.float32(0)
 
 
 @_jit
 def memory_step(raw, reset, delta, parameters, state):
     """Advance state after predicting; a completed block affects the next row."""
-    memory = state[:64].reshape(8, 8)
-    covariance = state[64:128].reshape(8, 8)
-    cross = state[128:192].reshape(8, 8)
-    previous_key, previous_raw = state[192:200], state[200:312]
-    features, projected = state[312:536], state[536:560]
-    work, output = state[560:568], state[568:570]
-    position = 0 if reset else int(state[570])
+    position = 0 if reset else int(state[5962])
     if position == 0:
-        memory[:] = np.float32(0)
-        covariance[:] = np.float32(0)
-        cross[:] = np.float32(0)
-        previous_key[:] = np.float32(0)
+        state[:200] = np.float32(0)
+    row = position % BLOCK_ROWS
+    memory = state[:64].reshape(8, 8)
+    previous_raw = state[200:312]
+    features = state[312:3896].reshape(16, 224)[row]
+    differences = state[3896:5688].reshape(16, 112)[row]
+    query, work, output = state[5944:5952], state[5952:5960], state[5960:5962]
     for j in range(112):
         value = raw[j]
         difference = np.float32(0) if reset else value - previous_raw[j]
         features[j] = (value - parameters[j]) / parameters[224 + j]
         features[112 + j] = (difference - parameters[112 + j]) / parameters[336 + j]
+        differences[j] = features[112 + j]
         previous_raw[j] = value
-    key_weight = parameters[KEY_WEIGHT:QUERY_WEIGHT].reshape(8, 224)
     query_weight = parameters[QUERY_WEIGHT:VALUE_WEIGHT].reshape(8, 224)
-    value_weight = parameters[VALUE_WEIGHT:KEY_BIAS].reshape(8, 112)
-    key_norm = query_norm = np.float32(1e-6)
+    norm = np.float32(1e-6)
     for j in range(8):
-        key = query = value = np.float32(0)
+        value = np.float32(0)
         for i in range(224):
-            key += key_weight[j, i] * features[i]
-            query += query_weight[j, i] * features[i]
-        for i in range(112):
-            value += value_weight[j, i] * features[112 + i]
-        key += parameters[KEY_BIAS + j]
-        query += parameters[QUERY_BIAS + j]
-        projected[j], projected[8 + j] = key, query
-        projected[16 + j] = np.tanh(value + parameters[VALUE_BIAS + j])
-        key_norm += key * key
-        query_norm += query * query
-    key_norm, query_norm = np.sqrt(key_norm), np.sqrt(query_norm)
+            value += query_weight[j, i] * features[i]
+        query[j] = value + parameters[QUERY_BIAS + j]
+        norm += query[j] * query[j]
+    norm = np.sqrt(norm)
     for j in range(8):
-        projected[j] /= key_norm
-        projected[8 + j] /= query_norm
+        query[j] /= norm
     for i in range(8):
         value = np.float32(0)
         for j in range(8):
-            value += memory[i, j] * projected[8 + j]
+            value += memory[i, j] * query[j]
         work[i] = value
     head_weight = parameters[HEAD_WEIGHT:HEAD_BIAS].reshape(2, 8)
     for target in range(2):
@@ -67,25 +108,9 @@ def memory_step(raw, reset, delta, parameters, state):
         for j in range(8):
             value += head_weight[target, j] * work[j]
         output[target] = value
-    for i in range(8):
-        for j in range(8):
-            covariance[i, j] += previous_key[i] * previous_key[j]
-            cross[i, j] += projected[16 + i] * previous_key[j]
-    if position % BLOCK_ROWS == BLOCK_ROWS - 1:
-        for i in range(8):
-            for j in range(8):
-                correction = np.float32(0)
-                if delta:
-                    for k in range(8):
-                        correction += memory[i, k] * covariance[k, j]
-                work[j] = (np.float32(.95) * memory[i, j]
-                           + np.float32(.5 / BLOCK_ROWS) * (cross[i, j] - correction))
-            # The complete old row is needed to compute every correction column.
-            memory[i, :] = work
-        covariance[:] = np.float32(0)
-        cross[:] = np.float32(0)
-    previous_key[:] = projected[:8]
-    state[570] = np.float32((position + 1) % WINDOW_ROWS)
+    if row == BLOCK_ROWS - 1:
+        _finish_block(delta, parameters, state)
+    state[5962] = np.float32((position + 1) % WINDOW_ROWS)
 
 
 @_jit
@@ -94,8 +119,8 @@ def combined_step(raw, reset, delta, matvec, metadata, weights, parameters, base
     """One compiled boundary includes the unchanged GRU step and memory update."""
     _step(raw, reset, matvec, metadata, weights, parameters, base_state)
     memory_step(raw, reset, delta, memory_parameters, memory_state)
-    base_state[-2] += memory_state[568]
-    base_state[-1] += memory_state[569]
+    base_state[-2] += memory_state[OUTPUT_START]
+    base_state[-1] += memory_state[OUTPUT_START + 1]
 
 
 def _array(value, shape, name):
@@ -125,7 +150,7 @@ class FastMemoryCPU:
                                                      for name, shape in specifications]])
         self.mode, self.delta = mode, mode == "delta"
         self.state = np.zeros(STATE_SIZE, np.float32)
-        self.output = self.state[568:570]
+        self.output = self.state[OUTPUT_START:OUTPUT_START + 2]
         self._started = False
 
     def step(self, raw, reset=False):

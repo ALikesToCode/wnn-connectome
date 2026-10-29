@@ -18,7 +18,7 @@ import torch
 
 from connectome.engine import MEAN, STD, PredictionModel
 from connectome.fast_memory import FastMemory
-from connectome.fast_memory_cpu import FastMemoryCPU, MemoryPredictionModel
+from connectome.fast_memory_cpu import PARAMETER_SIZE, STATE_SIZE, FastMemoryCPU, MemoryPredictionModel
 from tools.utils import DataPoint
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +26,7 @@ PROTOCOL = ROOT / "RESEARCH_20261029_FAST_MEMORY.md"
 SOURCES = ("connectome/fast_memory.py", "connectome/fast_memory_cpu.py",
            "scripts/fast_memory_bench.py", "connectome/engine.py")
 REPEATS = 5
+WARMUP_ROWS = 100_000
 SYNTHETIC_SEED = 2026102913
 
 
@@ -128,8 +129,8 @@ def paired_timings(mode, model, rows, mean, std, directory):
     base = PredictionModel(directory)
     combined = MemoryPredictionModel(PredictionModel(directory),
                                      FastMemoryCPU(model.export_arrays(), mean, std, mode))
-    time_rows(base, rows[:2048], -1)
-    time_rows(combined, rows[:2048], -1)
+    time_rows(base, rows[:WARMUP_ROWS], -1)
+    time_rows(combined, rows[:WARMUP_ROWS], -1)
     times, finite, orders = {"baseline": [], "combined": []}, True, []
     for repeat in range(REPEATS):
         order = ("baseline", "combined") if repeat % 2 == 0 else ("combined", "baseline")
@@ -143,8 +144,8 @@ def paired_timings(mode, model, rows, mean, std, directory):
 
 
 def run(args):
-    if args.out.exists() or args.rows < 20_000:
-        raise ValueError("receipt must be new and each repeat must contain at least 20,000 rows")
+    if args.out.exists() or args.rows < WARMUP_ROWS:
+        raise ValueError("receipt must be new and inputs must cover the fixed 100,000-row warmup")
     allowed = sorted(os.sched_getaffinity(0))
     core = args.core if args.core is not None else (4 if 4 in allowed else allowed[0])
     if core not in allowed:
@@ -172,9 +173,13 @@ def run(args):
               "protocol_sha256": digest(PROTOCOL),
               "source_sha256": {name: digest(ROOT / name) for name in SOURCES},
               "baseline": baseline, "parity": parity, "timing": timing,
-              "rows_per_repeat": len(rows), "repeats": REPEATS,
+              "rows_per_repeat": len(rows), "repeats": REPEATS, "warmup_rows_per_wrapper": WARMUP_ROWS,
               "synthetic_seed": SYNTHETIC_SEED, "synthetic_distribution": "independent standardized Gaussian rows",
               "adapter_head": "fixed nonzero diagnostic weights; no real-data training",
+              "memory_bytes": {"adaptive_matrix_accumulators_and_key": 200 * 4,
+                               "other_state_and_scratch": (STATE_SIZE - 200) * 4,
+                               "total_streaming_state_and_scratch": STATE_SIZE * 4,
+                               "parameter_packet_including_normalizer": PARAMETER_SIZE * 4},
               "affinity": sorted(os.sched_getaffinity(0)), "allowed_affinity_before": allowed,
               "threads": {name: os.environ.get(name) for name in
                           ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMBA_NUM_THREADS")},
@@ -191,7 +196,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--solution", type=Path, default=ROOT / "submissions/gru128_ens6e6")
     parser.add_argument("--out", type=Path, default=ROOT / "runs/r13_fast_memory/bench.json")
-    parser.add_argument("--rows", type=int, default=20_000)
+    parser.add_argument("--rows", type=int, default=200_000)
     parser.add_argument("--core", type=int)
     run(parser.parse_args())
 
