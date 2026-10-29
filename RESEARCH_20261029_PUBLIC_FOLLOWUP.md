@@ -171,3 +171,86 @@ At 05:43 UTC the official page still shows 2/5 used, no job scoring and rank 81/
 with best score 0.66442. All three remaining slots stay reserved. NOTES.md records
 both finished results and the unchanged submission decisions. No additional archive
 was uploaded, no code was shared or pushed, and the top-three goal remains unachieved.
+
+## Fixed-prefix context: one fitting-data screen
+
+Pre-registered on 2026-10-29 after the causal-scale test closed, before running this
+screen. The archive audit covered 274 saved run metadata files and the existing
+layer, level, conditional-readout, class-routing and event-memory probes. None tests
+a first-99-row fixed context interacting with hidden features or conditioning shared
+recurrent weights. This is a gap in the tested mechanisms, not positive evidence.
+The old level probe's early summary uses rows 99:2000 and an additive sequence-level
+readout. The layer probe tests h2, h1+h2, u+h2 and h2+h2-squared without prefix context.
+Warmup context already identifies four lattice classes at 99.79% accuracy, while
+class-routed specialists failed their +0.002 gate. A new test must go beyond that.
+
+[FactorCell](https://arxiv.org/html/1710.02603v2) uses a fixed context embedding to
+generate a low-rank additive change to recurrent weights. It distinguishes this from
+context concatenation, which becomes a context-dependent recurrent bias, and from
+output-only adaptation. Adapted weights can be computed once per sequence. Its
+comparisons use similar recurrent computation but more learned parameters for the
+factored model; they are not equal-parameter controls. Results concern language
+perplexity and classification with supplied metadata. The paper also finds that
+context can be largely redundant with recurrent state. It motivates the mechanism,
+not a gain on our anonymous inputs or weighted-correlation objective.
+
+[Temporal Fusion Transformers](https://arxiv.org/html/1912.09363v3) separately encode
+static covariates for variable selection, initial recurrent states and feature
+enrichment. Its static-encoder ablation zeros all four context vectors together,
+then concatenates static inputs with temporal inputs. The reported benefit therefore
+does not isolate recurrent-weight conditioning. Its electricity, traffic, retail and
+daily-volatility forecasts also use different targets, horizons and metadata from
+this competition. This supports separating static context pathways in a controlled
+test, not copying a full architecture or treating an attention model as validated.
+
+The gateway's indexed retrieval did not cover these particular mechanisms; explicit
+paper discovery through its Exa provider and direct reading of the primary papers
+resolved that coverage gap. No private code or data was included in the queries.
+
+Freeze `runs/gru128_ens6_e6/last.pt`; require explicit train-only provenance with no
+initializer and the fixed 400-sequence holdout. Select 1,024 fitting-train sequences,
+excluding the holdout and every known recording chain touching it. With seed 20261029,
+form four mutually chain-disjoint cohorts of 256 sequences, giving two independent
+fit-to-evaluation pairs. No valid A/B labels or holdout scores enter this screen.
+These are fitting-data diagnostics: the frozen base was trained on the evaluation
+sequences, so they are not fresh model-generalization tests.
+
+For each sequence, summarize raw rows 0:99 by 112 means and 112 population standard
+deviations. Fit standardized PCA with four components on fitting sequences only.
+Extract causal h2 and baseline predictions at 128 fixed uniformly sampled rows from
+99:20000, without replacement, retaining inverse inclusion weights. Run the complete
+prefix and carry state through 1,000-row chunks. Fit a centered, unscaled 16-component
+hidden PCA on fitting rows only. Inference is FP32 with TF32 disabled.
+
+Compare these fixed residual ridge heads:
+
+- Additive: intercept, h2 and the four-dimensional prefix context z.
+- Interaction: the additive features plus the 64 products of z and projected h2.
+- Shuffled control: the same additive features and 64 products, but permute only the
+  interacting z between sequences within the same lattice class. Preserve actual z
+  in the additive path. Shuffle independently inside each fit/evaluation partition,
+  keep context constant within a sequence, and record singleton and unchanged counts.
+
+Lattice classes are diagnostic control metadata only; they are not candidate inputs.
+Use four chain folds inside each fitting cohort. Refit both PCAs inside each inner
+fit, then transform its validation fold; never estimate preprocessing on a validation
+or evaluation partition. Choose ridge from 0.0001, 0.001, 0.01, 0.1, 1 and shrinkage
+from 0, 0.25, 0.5, 1 per target by pooled inner-fold weighted residual squared error.
+Zero shrinkage is a genuine unchanged prediction. Refit selected heads on the whole
+fitting cohort. Weights are abs(clipped target) times P3 times inverse inclusion,
+without a floor. Report global weighted Pearson from clipped predictions and targets,
+both targets separately, and rows 99:500 separately. Bootstrap whole known chains.
+
+Advance only if **both** evaluation cohorts show interaction gains of at least 0.002
+over the base, 0.001 over additive and 0.001 over the shuffled control, with paired
+95% chain-bootstrap lower bounds above zero against both controls. Neither target
+may lose more than 0.0005 versus the base. No prefix-length, dimension or family search
+follows a failure. A pass supports useful conditional information in this fixed
+readout; it does not establish recurrent-transition improvement, select a shipping
+architecture, or release a public slot. A failure parks this exact proposal.
+
+Retain cohort IDs, source/checkpoint/chain hashes, preprocessing, coefficients,
+selected hyperparameters, per-sequence moments and fixed-gate outcomes. P3 is a proxy
+for the official mask; known chain links are incomplete; sampled-row uncertainty and
+the history of research choices are not covered by the chain confidence intervals.
+All three daily submission slots remain reserved pending separate qualification.

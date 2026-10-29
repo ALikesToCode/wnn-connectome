@@ -1379,6 +1379,14 @@ verification are in `RESEARCH_20261029_PUBLIC_FOLLOWUP.md`; gate receipt:
 Final check at 05:43 UTC: 2/5 today, zero scoring, rank 81/5564, best 0.66442. Three slots remain reserved;
 no additional upload. Top three is still unachieved. Receipt: `runs/submission_checks/20261029_0543_utc.json`.
 
+Next local screen, pre-registered before execution: first-99-row prefix summaries interacting with
+frozen h2, compared with additive and within-class shuffled-context controls on two chain-disjoint
+fitting-data pairs. The archive has no direct test of this mechanism, but class routing and earlier
+additive summaries already failed. The exact cohort, PCA, ridge, metric and advancement rules are
+in `RESEARCH_20261029_PUBLIC_FOLLOWUP.md`. No A/B or train-holdout scoring, recurrent training,
+export or public submission is authorized by a positive fitting-data screen alone. Three slots stay
+reserved; this is not a new submission candidate.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
