@@ -357,14 +357,17 @@ not a submission and does not establish a causal Bayes limit.
    mean 0.68202 (seed range 0.00067). Both lattice heads lower class-3 WP and train holdout (-0.0012 to
    -0.0014); joint structure adds nothing over the product. Details in NOTES.md. Do not revisit label-
    distribution heads on this recipe without a new mechanism.
-2. **Recover nonlinear structure from mixture coordinates: covered (2026-10-29).** The price-like columns are a
-   fixed linear mixture (identical bid vectors across sequences at the same book shape, a constant argmax column,
-   column correlations -0.99 to +0.99), so unmixing is linear, and the nonlinear stages after it were already
-   tested: two-layer input MLP, the depth-convolutional book encoder (`la16_book`, an ENS6 member) and OFI inputs,
-   all small or no gain. Original note: verify identifiability and held-sequence
-   stability before guessing queues or symmetries. Linear unmixing alone is already spanned by the
-   input projection. Compare any recovered nonlinear features with PCA/random-rotation and equal-
-   capacity raw-feature controls; require residual predictive value, not just reconstruction quality.
+2. **Mixture-coordinate conditioning and nonlinear structure: partially tested (2026-10-29).**
+   The linear input projection can represent an unmixing, but representational equivalence does not
+   establish equivalent optimization. Prior two-layer input MLP, depth-convolutional book encoder
+   (`la16_book`, an ENS6 member) and OFI inputs gave small or no gains; they do not close every
+   input-interaction hypothesis. A new train-fitted fixed block-ZCA screen lost 0.000427 on B against
+   its contemporaneous six-epoch control and is rejected. Rank-16 products before recurrent
+   compression also lost 0.000412 on B versus ordinary and 0.000212 versus a matched additive
+   control. These specific recipes are rejected; their representational families are not closed.
+   Protocol and results belong in
+   [RESEARCH_20261029.md](RESEARCH_20261029.md). Verify identifiability and held-sequence stability
+   before assigning physical queue semantics; require residual predictive value, not reconstruction.
 3. **Cheap recurrent capacity with a proven signal benefit.** Factorized/diagonal/selective recurrences
    may change the CPU trade-off, but GRU256's over-budget timing is not a proof all bigger states are
    impossible. Conversely, faster kernels are not accuracy gains, and minGRU/time-constant variants
@@ -411,14 +414,15 @@ information at prediction time. Any benefit is optimization, regularization or r
 
 Evidence retrieved through the MultiLLM gateway. Two broad context queries returned irrelevant
 cached material and were excluded; focused gateway Exa retrieval supplied the primary sources.
-Some fetched pages exposed only abstracts/partial text. The competition-page crawl returned empty
-content, so this investigation does not independently re-verify the prize structure or current
-leaderboard. No competition code/data, participant solution or credentials were included in searches.
+Some fetched pages exposed only abstracts/partial text. The earlier competition-page crawl returned
+empty content. A subsequent 2026-10-29 retrieval verified the official rules, FAQ, data overview and
+public leaderboard; see [RESEARCH_20261029.md](RESEARCH_20261029.md) for the dated snapshot and gap.
+No competition code/data, participant solution or credentials were included in searches.
 No external dataset was downloaded or used, and no paid Alexandria execution occurred.
 
 ## Verification and scope
 
-Latest full suite: **446 passed**, two existing warnings (non-writable NumPy input in metric scoring;
+Earlier state-intervention full suite: **446 passed**, two existing warnings (non-writable NumPy input in metric scoring;
 LightGBM sliced-array copying), 190 s under `blade-testlock` with two CPU compute threads. New state
 probe adds 17 tests. An initial full-suite run exposed test-order-dependent TF32 settings in its CUDA
 parity test: the test now explicitly matches the CLI's TF32-disabled evaluation and restores prior
@@ -426,3 +430,9 @@ settings. No numerical tolerance was relaxed; the complete rerun passes. New dia
 The opt-in instrument-memory model/train flags and export rejection are committed; default behavior
 and existing checkpoint compatibility are tested. No old checkpoint or submission was overwritten,
 no candidate was submitted, and nothing was pushed.
+
+The subsequent conditioning/input-interaction round passes **514 tests** with the same two warnings
+at code `4ca612b` (217.56 s). Its passive 400-update diagnostic confirms early-training recurrent-state
+mismatch, without establishing a held-out benefit from replay. The top-three objective remains
+unachieved; no new candidate qualified. See [RESEARCH_20261029.md](RESEARCH_20261029.md) for raw
+receipts, primary sources, rejected screens and the remaining measurement.
