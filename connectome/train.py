@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from connectome.conditioning import InputConditioner, fit_input_whitening
 from connectome.data import (
     ROOT,
     WARMUP,
@@ -273,6 +274,10 @@ def main():
     ap.add_argument("--loss", default="mse", help="mse | corr | both | histogram (requires --hist-readout)")
     ap.add_argument("--corr-weight", type=float, default=1.0)
     ap.add_argument("--weight-ema", type=float, default=0.0, help="Polyak decay per optimizer step")
+    ap.add_argument("--input-whiten", action="store_true",
+                    help="train-only block ZCA optimizer coordinates; ordinary checkpoint and inference")
+    ap.add_argument("--input-whiten-floor", type=float, default=0.01,
+                    help="minimum covariance eigenvalue as a fraction of the block maximum")
     ap.add_argument("--holdout", type=int, default=400)
     ap.add_argument("--train-on-valid", default="", help="add valid sequences to training: all | A | B")
     ap.add_argument("--valid-repeat", type=int, default=1, help="times each added valid sequence is seen per epoch")
@@ -465,6 +470,12 @@ def main():
         model.load_state_dict(init_state)
     else:
         fit_feature_stats(model, train, tr_idx[:48], device)
+    conditioning, conditioning_meta = None, {}
+    if args.input_whiten:
+        basis, fit = fit_input_whitening(model, train, tr_idx, args.input_whiten_floor)
+        conditioning = InputConditioner(model.inp, basis)
+        conditioning_meta = {"input_whitening": fit}
+        np.save(out / "input_whitening.npy", basis)
     kd, kd_meta = None, {}
     event, event_meta = None, {}
     if args.event_aux:
@@ -503,6 +514,11 @@ def main():
     chunks = math.ceil(T / args.chunk)
     total_steps = args.epochs * batches_per_epoch * chunks
     trained = [p for p in model.parameters() if p.requires_grad] + ([] if kd is None else list(kd.parameters()))
+    if conditioning is not None:
+        if any(model.inp.weight is p for p in trained):
+            trained = conditioning.optimizer_parameters(trained)
+        else:
+            raise ValueError("input whitening cannot freeze the input projection")
     if event is not None:
         trained += list(event.parameters())
     opt = torch.optim.AdamW(trained, lr=args.lr, weight_decay=args.wd, betas=(0.9, 0.99))
@@ -517,7 +533,8 @@ def main():
     amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16}.get(args.amp)
 
     meta = dict(args=vars(args), config=json.loads(cfg.to_json()), params=n_params, git=git_sha(),
-                n_train=int(n_seq), holdout=ho_idx.tolist()[:10], **kd_meta, **event_meta, **mix_meta)
+                n_train=int(n_seq), holdout=ho_idx.tolist()[:10], **kd_meta, **event_meta, **mix_meta,
+                **conditioning_meta)
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     log = open(out / "log.jsonl", "a")
     print(f"{args.name}: {n_params} params, {n_seq} train seqs, {total_steps} steps", flush=True)
@@ -692,7 +709,11 @@ def main():
                     torch.nn.utils.clip_grad_norm_(kd.parameters(), args.clip)
                 if event is not None:
                     torch.nn.utils.clip_grad_norm_(event.parameters(), args.clip)
+                if conditioning is not None:
+                    conditioning.prepare_gradient()
                 opt.step()
+                if conditioning is not None:
+                    conditioning.synchronize()
                 sched.step()
                 step += 1
                 if ema_model is not None:
