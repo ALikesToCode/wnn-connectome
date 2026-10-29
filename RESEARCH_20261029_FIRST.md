@@ -130,3 +130,24 @@ has been reached. Preserve the existing production model and the remaining
 submission slots; do not relabel one of the failed fixed recipes as a new route.
 The verified-first-place objective remains open. No team contact, joining,
 participant-code inspection, or external-data acquisition has occurred.
+
+## Solo research allocation
+
+Continue solo research. Team discovery and formation are outside the current
+scope, including the November 1 deadline. The historical team route in DIAGNOSIS.md
+is not an active recommendation.
+
+The next isolated mechanism is per-row normalization of the learned inputs to
+both ordinary GRU layers. Fixed input whitening, raw-feature causal scaling and
+the substantially different minGRU do not isolate this operation. Compare the
+ordinary model, an affine-only boundary control, and LayerNorm with identical
+ordinary weights, targets, data order and updates. The full model is trained;
+this is not a frozen-state readout test. The protocol and allocation gates are
+specified separately before any outcomes are opened.
+
+Chunk-order decorrelation remains untested. A clean comparison would require
+full-prefix state refresh in both blocked and interleaved controls, because
+naive interleaving also changes parameter staleness. This costs 10.5 times the
+ordinary forward work for twenty chunks, with unchanged backward work. No
+measurement currently shows harmful ordering; retain it behind the simpler
+normalization experiment rather than claiming the earlier ENS6 replay rejected it.

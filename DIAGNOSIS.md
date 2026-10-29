@@ -8,6 +8,11 @@ check at 11:01 UTC the rank is **84/5574**, best **0.66442**, first **0.67450**,
 is unachieved; the prior top-three route map below is historical research context.
 See [the first-place investigation](RESEARCH_20261029_FIRST.md).
 
+Current scope is solo research. Do not research or contact complementary teams.
+The next selected mechanism is whole-model training with normalization of the
+learned GRU inputs, against ordinary and affine-only controls. No gain or
+submission qualification is assumed before its fixed experiment.
+
 Learned error-feedback memory passes its fixed CPU feasibility test but fails the
 real-data accuracy gate in both adapter-held-out cohorts. DELTA loses 0.01092810
 and 0.00528930 to the unchanged base, with both 95 percent intervals below zero.
@@ -64,7 +69,7 @@ See RESEARCH_20261029_PUBLIC_FOLLOWUP.md for the public receipts, controls and f
 
 | Route | Status | Evidence | Plausible public upside | Next action |
 |---|---|---|---|---|
-| Merge with a complementary team | Open; lead's decision; deadline **2026-11-01 23:59 UTC** | Blend algebra: at equal quality +0.003 needs weighted prediction correlation <= 0.982, +0.010 needs <= 0.941; ours correlate 0.995-0.999. Rules forbid private sharing before a merge and make joins final | The only route with a plausible +0.005-0.010 | Decide by 2026-10-31 on public scores and general approach only; after joining, measure correlation on a shared validation and keep each member's best single if the blend does not help; combined fit ~40 scorer min |
+| Merge with a complementary team | Outside current scope: continue solo | Historical blend algebra: at equal quality +0.003 needs weighted prediction correlation <= 0.982, +0.010 needs <= 0.941; ours correlate 0.995-0.999. Rules forbid private sharing before a merge and make joins final | No measured candidate or qualified gain | No team discovery, contact or joining |
 | New causal direction/innovation information (quiet rows, class 3) | Open; no candidate | Sol r4: direction carries 94-98% of the lookahead gap; book-state memory and event-anchored lead features within +-0.0005 | Large if found; low probability | Only with a new representation idea, screened as a residual head on frozen ENS6 first |
 | Refreshed teacher ENS6R -> GRU128 | **Fixed recipe and continuation screen closed** (2026-10-29) | Teacher +0.0008 B, but students +0.00007 base / -0.00005 after the fine-tune (three paired seeds). Fitting-only paired retention is about one-third, but only one seed meets the predeclared continuation criteria | No demonstrated gain | Do not repeat the recipe or advance a continuation on this evidence; the diagnostic does not establish a universal capacity limit |
 | Train-label stage (`gru128_ens6_trlab_ftall`) | **Closed by public gate** (2026-10-29) | Public 0.66405 below fixed 0.6650; matched-warmup local B +0.000283 has a chain interval crossing zero | No qualified gain | Drop stage; no replicate |
