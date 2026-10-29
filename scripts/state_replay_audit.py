@@ -1,0 +1,238 @@
+"""Measure stale recurrent state during the ordinary ENS6 training loop.
+
+Replays use current weights and past inputs only. They never replace training
+state, predictions or gradients. This bounded early-training diagnostic does not
+measure validation quality, historical optimizer states or a deployable gain.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import torch
+
+from connectome import train
+from connectome.model import SeqModel
+
+_TRANSIENTS = ("aux_out", "hist_out", "lattice_feat")
+
+
+class AuditLimit(Exception):
+    """The requested complete training batches have finished."""
+
+
+def subset_state(state, positions):
+    """Copy selected sequences without retaining or mutating a training graph."""
+    if state is None:
+        return None
+    features, recurrent = state
+    features = tuple(v.detach().index_select(0, positions).clone() for v in features)
+    recurrent = [tuple(v.detach().index_select(1, positions).clone() for v in h)
+                 if isinstance(h, tuple) else h.detach().index_select(1, positions).clone()
+                 for h in recurrent]
+    return features, recurrent
+
+
+@contextmanager
+def passive_replay(model, device):
+    """Preserve RNG, module modes and SeqModel's transient forward attributes."""
+    modes = [(module, module.training) for module in model.modules()]
+    missing = object()
+    attrs = {name: getattr(model, name, missing) for name in _TRANSIENTS}
+    devices = [device.index if device.index is not None else torch.cuda.current_device()] if device.type == "cuda" else []
+    try:
+        with torch.random.fork_rng(devices=devices), torch.no_grad():
+            model.eval()
+            yield
+    finally:
+        for module, mode in modes:
+            module.training = mode
+        for name, value in attrs.items():
+            if value is missing:
+                if hasattr(model, name):
+                    delattr(model, name)
+            else:
+                setattr(model, name, value)
+
+
+def replay_predictions(model, forward, history, current, carried, previous_entry):
+    """Replay a prefix, or only its last chunk, with one fixed parameter version.
+
+    previous_entry is the historical state entering history[-1]. Thus the short
+    replay retains older approximation error; it is not an exact reconstruction.
+    Inputs contain only the prefix preceding the current supervised chunk.
+    """
+    with passive_replay(model, current.device):
+        full = None
+        for part in history:
+            _, full = forward(model, part, full)
+        recent = None
+        if history:
+            _, recent = forward(model, history[-1], previous_entry)
+        return {"carried": forward(model, current, carried)[0].detach(),
+                "full_prefix": forward(model, current, full)[0].detach(),
+                "previous_chunk": forward(model, current, recent)[0].detach()}
+
+
+def differences(a, b, segment=100):
+    d = (a - b).detach().float()
+    return {"mae": float(d.abs().mean()), "rmse": float(d.square().mean().sqrt()),
+            "max_abs": float(d.abs().max()),
+            "segment_mae": [float(d[:, i:i + segment].abs().mean())
+                            for i in range(0, d.shape[1], segment)]}
+
+
+class ReplayAudit:
+    """Observe real forward/loss/update calls without implementing a trainer."""
+
+    def __init__(self, batches, chunks, sequences=8, max_batches=20, seed=20261029):
+        if sequences < 1 or max_batches < 1 or not batches or not chunks:
+            raise ValueError("positive bounds and nonempty audit selections are required")
+        if min(batches) < 0 or max(batches) >= max_batches or min(chunks) < 0:
+            raise ValueError("audit batch/chunk indices are outside the bounds")
+        self.batches, self.chunks = set(batches), set(chunks)
+        self.sequences, self.max_batches, self.seed = sequences, max_batches, seed
+        self.batch, self.chunk, self.steps = -1, 0, 0
+        self.history, self.previous_entry, self.pending = [], None, None
+        self.records = []
+
+    def forward(self, original, model, x, state=None):
+        if not model.training or not torch.is_grad_enabled():
+            return original(model, x, state)
+        if state is None:
+            self.batch += 1
+            if self.batch >= self.max_batches:
+                raise AuditLimit
+            self.chunk, self.history, self.previous_entry = 0, [], None
+            selected = np.random.default_rng(self.seed + self.batch).choice(
+                len(x), min(len(x), self.sequences), replace=False)
+            self.positions = torch.as_tensor(np.sort(selected), device=x.device)
+        result = original(model, x, state)
+        if self.batch in self.batches:
+            current = x.detach().index_select(0, self.positions)
+            incoming = subset_state(state, self.positions)
+            if self.chunk in self.chunks:
+                outputs = replay_predictions(model, original, self.history, current, incoming, self.previous_entry)
+                actual = result[0].detach().index_select(0, self.positions)
+                record = {"batch": self.batch, "chunk": self.chunk, "optimizer_steps": self.steps,
+                          "prefix_rows": sum(part.shape[1] for part in self.history),
+                          "sample_positions": self.positions.cpu().tolist(), "rows": current.shape[1],
+                          "full_vs_carried": differences(outputs["full_prefix"], outputs["carried"]),
+                          "previous_vs_carried": differences(outputs["previous_chunk"], outputs["carried"]),
+                          "previous_vs_full": differences(outputs["previous_chunk"], outputs["full_prefix"]),
+                          "subbatch_vs_training": differences(outputs["carried"], actual)}
+                outputs["training"] = actual
+                self.pending = (record, outputs, self.positions)
+            self.history.append(current)
+            self.previous_entry = incoming
+        self.chunk += 1
+        return result
+
+    def loss(self, original, pred, y, row_w=None, target=None, weight_y=None, normalizer=None):
+        loss = original(pred, y, row_w, target, weight_y, normalizer)
+        if self.pending is not None:
+            record, outputs, positions = self.pending
+            self.pending = None
+            offset = record["rows"] - pred.shape[1]
+            def pick(value):
+                return None if value is None else value.detach().index_select(0, positions)
+
+            yy, rw, tgt, wy = map(pick, (y, row_w, target, weight_y))
+            with torch.no_grad():
+                record["full_batch_training_loss"] = float(loss.detach())
+                record["sample_distillation_mse"] = {
+                    name: float(original(value[:, offset:], yy, rw, tgt, wy)) for name, value in outputs.items()}
+                record["sample_label_mse"] = {
+                    name: float(original(value[:, offset:], yy, rw)) for name, value in outputs.items()}
+            self.records.append(record)
+        return loss
+
+    @contextmanager
+    def installed(self):
+        original_forward, original_loss, original_step = SeqModel.forward, train.weighted_mse, torch.optim.AdamW.step
+
+        def forward(model, x, state=None):
+            return self.forward(original_forward, model, x, state)
+
+        def loss(*args, **kwargs):
+            return self.loss(original_loss, *args, **kwargs)
+
+        def step(optimizer, *args, **kwargs):
+            result = original_step(optimizer, *args, **kwargs)
+            self.steps += 1
+            return result
+
+        with patch.object(SeqModel, "forward", forward), patch.object(train, "weighted_mse", loss), \
+                patch.object(torch.optim.AdamW, "step", step):
+            yield
+
+
+def recipe(name):
+    """The production train-only recipe, including its full six-epoch schedule."""
+    return ["connectome.train", "--name", str(name), "--hidden", "128", "--d-in", "128",
+            "--layers", "2", "--epochs", "6", "--batch", "128", "--chunk", "1000",
+            "--lr", "0.002", "--wd", "0.0001", "--warmup-frac", "0.03", "--clip", "1",
+            "--loss", "mse", "--holdout", "400", "--seed", "0", "--row-weight", "1",
+            "--row-floor", "0.05", "--p-name", "P3", "--distill", "ENS6",
+            "--distill-alpha", "1", "--distill-weight", "label", "--mem-frac", "0.3"]
+
+
+def hashes():
+    root = Path(__file__).resolve().parents[1]
+    paths = ["connectome/train.py", "connectome/model.py", "connectome/data.py",
+             "scripts/state_replay_audit.py"]
+    return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in paths}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--max-batches", type=int, default=20)
+    ap.add_argument("--batches", type=int, nargs="+", default=[0, 1, 4, 9, 19])
+    ap.add_argument("--chunks", type=int, nargs="+", default=[0, 1, 5, 10, 19])
+    ap.add_argument("--sequences", type=int, default=8)
+    args = ap.parse_args()
+    try:
+        observer = ReplayAudit(args.batches, args.chunks, args.sequences, args.max_batches)
+    except ValueError as exc:
+        ap.error(str(exc))
+    if args.out.exists():
+        ap.error("output exists; choose a new audit directory")
+    args.out.mkdir(parents=True)
+    torch.set_num_threads(2)
+    argv = recipe(args.out.resolve() / "training")
+    before, start = hashes(), time.time()
+    status, failure = "training_finished", None
+    try:
+        with observer.installed(), patch.object(sys, "argv", argv):
+            train.main()
+    except AuditLimit:
+        status = "batch_limit_reached"
+    except BaseException as exc:
+        status, failure = "training_failed", f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        report = {"status": status, "failure": failure, "git": train.git_sha(), "source_sha256": before,
+                  "source_unchanged": before == hashes(), "trainer_argv": argv,
+                  "audit_args": {**vars(args), "out": str(args.out)}, "sampling_seed": observer.seed,
+                  "completed_optimizer_steps": observer.steps, "elapsed_seconds": time.time() - start,
+                  "records": observer.records,
+                  "limitations": ["Early training only; no held-out score or quality gain is measured.",
+                                  "Full-prefix replay holds current weights fixed and remains gradient-free.",
+                                  "Short replay retains the historical state before the previous chunk.",
+                                  "Sample losses normalize over sampled sequences, not the entire training batch.",
+                                  "Replay predictions never enter training; no gradient comparison is performed."]}
+        (args.out / "report.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+        print(json.dumps({key: report[key] for key in ("status", "completed_optimizer_steps", "elapsed_seconds")}),
+              flush=True)
+
+
+if __name__ == "__main__":
+    main()
