@@ -30,6 +30,7 @@ score (0.617052) exactly.
 | 2026-10-28 | gru128_ens6_ftall_s1 (seed 1 of the row above, base and fine-tune) | | (in-sample 0.69451) | 0.66403 | 25m16s |
 | 2026-10-29 | gru128_ens6_ftall_s2 (seed 2 base and fine-tune, warmup 0.03) | | (in-sample 0.69458) | **0.66442** | 25m41s |
 | 2026-10-29 | gru128_ens6_trlab_ftall (train-label stage, then all-valid fine-tune) | | (in-sample 0.69629) | 0.66405 | 25m41s |
+| 2026-10-29 | gru128_la16e6_ftall (LA16 student, all-valid fine-tune, no readout) | | (A analog 0.68262) | 0.66382 | 24m32s |
 
 Takeaways:
 - Row weighting by P(is_scored) moved the leaderboard 3.5x more than validation
@@ -1329,6 +1330,15 @@ confirms successful upload, 3/5 today and 23 total; no score yet. One submission
 is active. Do not upload it again. The displayed local timestamp has a date
 rollover inconsistency; use the observed UTC time in the receipt:
 `runs/submission_checks/20261029_2324_la16_submitted.json`.
+
+Outcome, verified after reload at 23:50 UTC: **0.66382**, **24m32s**, 714 MB.
+The score is inside the pre-registered 0.660-0.665 prediction, but 0.00118 below
+the 0.6650 replication threshold and 0.00060 below the existing best 0.66442.
+Park this backup; no automatic replicate or further upload. All 22 older results
+are unchanged. The account remains 86/5583, **3/5 today**, 23 total, **zero active**.
+One slot was used and completed. The next quota reset is October 30 at 00:00 UTC
+(05:30 IST), regardless of the two unused slots. First place remains unachieved.
+Receipt: `runs/submission_checks/20261029_2350_la16_finished.json`.
 
 ## Submission plan, 2026-10-28/29 UTC (public seed noise)
 
