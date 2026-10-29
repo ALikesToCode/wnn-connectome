@@ -91,7 +91,7 @@ def score(preds: np.ndarray, Y: np.ndarray, M: np.ndarray | None, block: int = 1
 
 
 def evaluate(model, split: Split, idx: np.ndarray, device, subsets: dict | None = None):
-    """subsets: name -> array of sequence indices (within split); adds wp_mask_<name>."""
+    """subsets: name -> sequence indices; suffix each subset's all-row and masked scores with its name."""
     idx = np.sort(idx)
     preds, Y, M = predict_split(model, split, idx, device)
     res = score(preds, Y, M if M.any() else None)
@@ -99,5 +99,6 @@ def evaluate(model, split: Split, idx: np.ndarray, device, subsets: dict | None 
         sel = np.isin(idx, sub)
         if sel.any():
             r = score(preds[sel], Y[sel], M[sel] if M[sel].any() else None)
+            res.update({f"{key}_{name}": value for key, value in r.items()})
             res[f"wp_mask_{name}"] = r.get("wp_mask", float("nan"))
     return res

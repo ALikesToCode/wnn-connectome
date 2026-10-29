@@ -780,6 +780,7 @@ def main():
                 rv = evaluate(m, valid, vidx, device, subsets={"B": VALID_B})
                 rh = evaluate(m, train, ho_idx, device)
                 rec.update({f"{tag}valid_wp": rv["wp_mask"], f"{tag}valid_B": rv.get("wp_mask_B"), f"{tag}valid_all": rv["wp_all"],
+                            f"{tag}valid_B_all": rv.get("wp_all_B"),
                             f"{tag}valid_t0": rv["t0_mask"], f"{tag}valid_t1": rv["t1_mask"],
                             f"{tag}hold_all": rh["wp_all"]})
             key = "valid_B" if args.train_on_valid == "A" else "valid_wp"
