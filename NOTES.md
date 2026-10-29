@@ -1486,6 +1486,20 @@ within 8.1e-16. Protocol/results: `RESEARCH_20261029_FAST_MEMORY{,_RESULTS}.md`;
 receipts: `runs/r13_fast_memory/`. The first-place objective remains unachieved.
 First place remains unachieved and the three public slots remain reserved.
 
+Learned-boundary normalization, 2026-10-29 16:09 UTC: three matched six-epoch,
+9,360-update LA16 fits completed. LAYER minus BASE P3 is +0.00038789, versus
+AFFINE +0.00044780; both miss the frozen +0.0005 condition and both shared-chain
+95% intervals include zero. Per-target, all-row and teacher-unlinked guards pass;
+the unlinked gains +0.00109737/+0.00083256 cannot rescue the primary failure.
+CPU feasibility passes at +0.09995 us/row / +0.607% for LAYER, parity 3.58e-7.
+This is insufficient positive local evidence, not a public score or a proof of
+universal normalization failure. No confirmation seeds, reserved evaluation,
+B evaluation, production export or submission follows. Full suite: 1,355 passed,
+two existing warnings; independent moments/intervals agree within 2.22e-16.
+Details: `RESEARCH_20261029_BOUNDARY_NORM_RESULTS.md`. Continue solo research;
+no team discovery or contact. No slot used, first place unachieved, and the last
+official account check remains 11:01 UTC.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as

@@ -137,17 +137,20 @@ Continue solo research. Team discovery and formation are outside the current
 scope, including the November 1 deadline. The historical team route in DIAGNOSIS.md
 is not an active recommendation.
 
-The next isolated mechanism is per-row normalization of the learned inputs to
-both ordinary GRU layers. Fixed input whitening, raw-feature causal scaling and
-the substantially different minGRU do not isolate this operation. Compare the
-ordinary model, an affine-only boundary control, and LayerNorm with identical
-ordinary weights, targets, data order and updates. The full model is trained;
-this is not a frozen-state readout test. The protocol and allocation gates are
-specified separately before any outcomes are opened.
+Per-row normalization of the learned inputs to both ordinary GRU layers has now
+completed its fixed whole-model experiment. Fixed input whitening, raw-feature
+causal scaling and minGRU did not isolate this operation. The matched ordinary,
+affine-only and LayerNorm fits used identical ordinary initialization, targets,
+data order and updates. LayerNorm's P3 gains +0.00038789 / +0.00044780 miss both
++0.0005 gates despite positive per-target, all-row and teacher-unlinked changes.
+Both primary intervals include zero. No confirmation, B evaluation or submission
+follows. See [the measurements](RESEARCH_20261029_BOUNDARY_NORM_RESULTS.md).
 
 Chunk-order decorrelation remains untested. A clean comparison would require
 full-prefix state refresh in both blocked and interleaved controls, because
 naive interleaving also changes parameter staleness. This costs 10.5 times the
 ordinary forward work for twenty chunks, with unchanged backward work. No
-measurement currently shows harmful ordering; retain it behind the simpler
-normalization experiment rather than claiming the earlier ENS6 replay rejected it.
+measurement currently shows harmful ordering. It remains a distinct unrun option;
+the earlier ENS6 replay and the normalization screen do not reject it. No new
+training allocation or winning-route claim is established by the normalization
+result. The first-place objective remains open.

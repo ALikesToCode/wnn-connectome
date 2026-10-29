@@ -9,9 +9,13 @@ is unachieved; the prior top-three route map below is historical research contex
 See [the first-place investigation](RESEARCH_20261029_FIRST.md).
 
 Current scope is solo research. Do not research or contact complementary teams.
-The next selected mechanism is whole-model training with normalization of the
-learned GRU inputs, against ordinary and affine-only controls. No gain or
-submission qualification is assumed before its fixed experiment.
+Whole-model learned-boundary normalization has now completed. It passes CPU
+feasibility but its P3 gains of +0.00038789 / +0.00044780 versus ordinary and
+affine-only controls miss both fixed +0.0005 gates. Both intervals include zero;
+the positive teacher-unlinked subset cannot override the complete-partition gate.
+This is an insufficient positive signal, not evidence of universal harm.
+No confirmation, B evaluation or submission follows. See
+[the result](RESEARCH_20261029_BOUNDARY_NORM_RESULTS.md).
 
 Learned error-feedback memory passes its fixed CPU feasibility test but fails the
 real-data accuracy gate in both adapter-held-out cohorts. DELTA loses 0.01092810
