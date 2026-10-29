@@ -1369,6 +1369,16 @@ train holdout is 0.670977 versus 0.670974. Train-label versus this matched contr
 with chain CI [-0.0002457, +0.0007613]. No warmup promotion or reversal of the failed train-label
 public gate. Full cohort evidence: `runs/r9_public_followup/warmup_robustness.json`.
 
+Causal-scale follow-up: both matched A fine-tunes completed. Ordinary / unscaled / normalized masked B
+are 0.683760 / 0.683758 / 0.683803. The normalized branch gains only +0.0000431 versus ordinary
+(chain CI [-0.0001660, +0.0002667]) and +0.0000450 versus its equal-size feature control; unlinked B
+is +0.0001081. The fixed 0.002 / 0.001 / 0.001 improvement gates fail. Close this branch/fine-tune
+test: no replication, horizon sweep, export implementation or public submission. Full results and
+verification are in `RESEARCH_20261029_PUBLIC_FOLLOWUP.md`; gate receipt:
+`runs/r9_public_followup/causal_scale_gate.json`. Source checks: 760 tests passed, two existing warnings.
+Final check at 05:43 UTC: 2/5 today, zero scoring, rank 81/5564, best 0.66442. Three slots remain reserved;
+no additional upload. Top three is still unachieved. Receipt: `runs/submission_checks/20261029_0543_utc.json`.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as

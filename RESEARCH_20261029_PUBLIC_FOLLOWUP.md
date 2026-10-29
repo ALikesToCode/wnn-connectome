@@ -118,6 +118,56 @@ Evidence: `runs/ftA_ens6base_ENS6_w003_s0/stdout.log`,
 `runs/r9_public_followup/warmup_robustness.json`, and
 `runs/r9_public_followup/warmup_eval.log`. The evaluation receipt records checkpoint
 and source hashes, all cohort scores, and the paired comparisons. The new evaluator's
-nine focused CPU tests pass, including metric equivalence, soft weights, and rejection
-of invalid or contaminated cohorts. The causal-scale test retains the original
+14 focused CPU tests pass, including metric equivalence, soft weights, and rejection
+of invalid cohorts and contaminated initializer ancestry. The causal-scale test retains the original
 warmup-0.10 ordinary control; no threshold changed after these observations.
+
+
+## Causal-scale outcome and qualification
+
+Both pre-registered seed-0 arms completed all 1,120 updates from the same plain
+initializer, with warmup 0.10 and 243,330 parameters each. The common FP32 results are:
+
+| Final A checkpoint | Masked B | All-row B | Masked unlinked B | All-row unlinked B | Train holdout, P3 |
+|---|---:|---:|---:|---:|---:|
+| Ordinary control | 0.683760 | 0.525395 | 0.688821 | 0.531306 | 0.670974 |
+| Unscaled feature control | 0.683758 | 0.525428 | 0.688863 | 0.531382 | 0.670983 |
+| Scale-normalized treatment | 0.683803 | 0.525439 | 0.688929 | 0.531400 | 0.671021 |
+
+The treatment gains only +0.0000431 masked B versus ordinary and +0.0000450 versus
+the equal-size feature control. Their paired chain-bootstrap 95% intervals are
+[-0.0001660, +0.0002667] and [-0.0000310, +0.0001395]. Unlinked B improves +0.0001081
+versus ordinary. The required gains of 0.002, 0.001 and 0.001, respectively, all fail,
+as does the positive lower confidence bound. The robustness and per-target loss
+checks pass, but cannot compensate for failed improvement criteria.
+
+**Close this fixed branch/fine-tune test.** No replication, horizon sweep, CPU export
+implementation or public submission follows. The conclusion applies to this specific
+causal-scale branch and A-fine-tune protocol. No top-three replacement is established.
+
+Evidence: `runs/r9_public_followup/causal_scale_plan.json`,
+`causal_scale_robustness.json`, `causal_scale_gate.json`, and `causal_scale_eval.log`
+in the same directory; training logs live in `runs/ftA_cscale_{unscaled,normalized}_s0`.
+
+## Verification and final state
+
+The full suite at source commit `c9eac47232744575e39b3286032556a28812def4` passed
+**760 tests in 210.62 seconds**, with the two existing NumPy/PyTorch and LightGBM
+warnings. Causal-scale focused tests passed 63 cases including three CUDA cases.
+New-module and evaluator lint passes; model/train retain their prior lint diagnostics.
+No changed source file exceeds 1,000 lines; the largest is train.py at 815.
+See `runs/r9_public_followup/full_suite.log` and `verification.json`.
+
+Independent review found and closed two boundary defects before the experiment:
+shared checkpoint semantics and branch modes are validated before warm-start mutation;
+the evaluator checks every recorded initializer ancestor for B exposure and fixed
+holdout configuration. It preserves exact best.pt/last.pt paths and rejects cycles or
+missing provenance. The existing warmup comparison ancestry is documented separately
+in `warmup_initializer_lineage.json`, linked to the score receipt by hash. Current
+ancestor hashes cannot prove historical bytes, and this metadata audit does not
+verify distillation-teacher data lineage.
+
+At 05:43 UTC the official page still shows 2/5 used, no job scoring and rank 81/5564
+with best score 0.66442. All three remaining slots stay reserved. NOTES.md records
+both finished results and the unchanged submission decisions. No additional archive
+was uploaded, no code was shared or pushed, and the top-three goal remains unachieved.

@@ -1,12 +1,13 @@
-# Bottleneck investigation — 2026-10-28
+# Bottleneck investigation — updated 2026-10-29
 
 ## Decision
 
 Optimize for a prize-winning improvement, not preservation of a non-prize rank. Keep the current
 production artifacts immutable while using bounded, falsifiable experiments to choose a redesign.
 There is no measured winning replacement yet. The best recorded public recipe remains
-`gru128_ens6_ftall` (0.66404; independent seed 0.66403). These two scores do not estimate the full
-seed-noise distribution, and the public/private relationship is unknown.
+`gru128_ens6_ftall_s2` (0.66442; earlier seeds 0.66404 / 0.66403), rank 81/5564 at 2026-10-29
+05:43 UTC. Seed 0 uses a different fine-tune warmup from seeds 1/2. This small sample does not estimate
+the full seed-noise distribution, and the public/private relationship is unknown.
 
 The first executed direction is a gradient-allocation and intermediate-representation audit. Both
 have now run. Neither found a material correction worth deploying. Do not turn their negative
@@ -20,18 +21,20 @@ for the old pending read-only architecture audit; no unreturned conclusions were
 
 ## Route map to a top-three score (2026-10-29)
 
-Position: best public 0.66404 (`gru128_ens6_ftall`; seed 1 0.66403). Leaderboard 2026-10-27: first 0.67434,
-tenth 0.67106, so the gap is +0.0103 to first and +0.0070 to tenth; third place was not recorded. For train-only
-changes public tracks all-valid at about 1.1x, so first place needs roughly +0.008 to +0.010 all-valid on a
-train-only base. Both round-4 delegates, Sol on causal signal and Astra on strategy, transfer and CPU budget,
-independently found no measured route of that size (summaries in NOTES.md).
+Position: best public 0.66442, rank 81/5564 on 2026-10-29 at 05:43 UTC. Third is 0.67387 and first
+0.67450, leaving gaps of 0.00945 and 0.01008. Today's train-label probe scored 0.66405 and failed its
+unchanged 0.6650 advancement gate. The matched warmup and causal-scale follow-ups did not establish a
+qualified improvement. Three daily slots remain reserved; no measured route closes the top-three gap.
+See RESEARCH_20261029_PUBLIC_FOLLOWUP.md for the public receipts, controls and fixed decisions.
 
 | Route | Status | Evidence | Plausible public upside | Next action |
 |---|---|---|---|---|
 | Merge with a complementary team | Open; lead's decision; deadline **2026-11-01 23:59 UTC** | Blend algebra: at equal quality +0.003 needs weighted prediction correlation <= 0.982, +0.010 needs <= 0.941; ours correlate 0.995-0.999. Rules forbid private sharing before a merge and make joins final | The only route with a plausible +0.005-0.010 | Decide by 2026-10-31 on public scores and general approach only; after joining, measure correlation on a shared validation and keep each member's best single if the blend does not help; combined fit ~40 scorer min |
 | New causal direction/innovation information (quiet rows, class 3) | Open; no candidate | Sol r4: direction carries 94-98% of the lookahead gap; book-state memory and event-anchored lead features within +-0.0005 | Large if found; low probability | Only with a new representation idea, screened as a residual head on frozen ENS6 first |
 | Refreshed teacher ENS6R -> GRU128 | **Fixed recipe and continuation screen closed** (2026-10-29) | Teacher +0.0008 B, but students +0.00007 base / -0.00005 after the fine-tune (three paired seeds). Fitting-only paired retention is about one-third, but only one seed meets the predeclared continuation criteria | No demonstrated gain | Do not repeat the recipe or advance a continuation on this evidence; the diagnostic does not establish a universal capacity limit |
-| Train-label stage (`gru128_ens6_trlab_ftall`) | Packed; public probe 2026-10-29 | Train holdout +0.0008 | about +0.0002 | Scheduled submission |
+| Train-label stage (`gru128_ens6_trlab_ftall`) | **Closed by public gate** (2026-10-29) | Public 0.66405 below fixed 0.6650; matched-warmup local B +0.000283 has a chain interval crossing zero | No qualified gain | Drop stage; no replicate |
+| Shorter final-stage warmup | **Matched control negative** (2026-10-29) | 0.03 versus 0.10 changes masked B -0.0000054, holdout +0.0000028 | No measured benefit | Retain original control schedule |
+| Causal-scale branch during valid-A fine-tuning | **Fixed test closed** (2026-10-29) | Raw-path-preserving normalization gains +0.000043 B versus ordinary, +0.000045 versus equal-size control; fixed gates fail | No qualified gain | No horizon sweep, replication, export or submission |
 | Wider, more diverse privileged-teacher portfolio | Downgraded | ENS6 was already Caruana-selected from 25 small students; the ENS6R student kept ~10% of its capacity-driven teacher gain | small | Only with new members a GRU128 can copy (new objectives or information, not width); each must add >= 0.0005 A-selected teacher B |
 | One-layer GRU256 / 128, GRU224 / 96, GRU96 pair | **Closed, negative** (2026-10-29) | All fit the budget; after the matched valid-A fine-tune -0.0003 to -0.0015 B vs GRU128, pair -0.0007; one layer of 256 loses the width gain on LA16ENS | 0 | None |
 | Low-rank recurrence, native int8/BF16 kernels | Closed with the above | Enablers only, and no deployable shape beats GRU128 | 0 | None |
@@ -47,8 +50,9 @@ and near-future mask weights; engineered, book-state-memory and event-anchored f
 submission (61m57s timeout under scorer concurrency). Not permitted: external data, future or cross-sequence
 test rows, full-test normalization, current participants' solutions.
 
-Without a merge or a new signal, the remaining increments are small and correlated: after the ENS6R result,
-expect at most about +0.0005 public over 0.66404 (the train-label stage), still 0.006-0.010 below the top ten.
+The train-label stage and fixed causal-scale fine-tune have now failed their advancement gates.
+Their results do not establish a universal ceiling, but give no basis for spending the remaining three
+slots on those recipes. A new mechanism still needs controlled local evidence before another submission.
 Top three is not supported by any measured route.
 
 ## What the actual baseline computes
