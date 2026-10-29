@@ -1314,6 +1314,20 @@ single-seed comparisons; a later recipe change needs a paired mean gain of at le
 least 0.0015) over three seeds before it replaces this recipe. Further 2026-10-29 slots stay empty unless
 a newer plan section adds candidates.
 
+Check, 2026-10-29 04:45 UTC: all 20 previous submissions match the leaderboard table (18 scores,
+two timeouts); no newly finished result. The account started at 0/5 today with none still scoring.
+Submitted the two remaining planned singles in order, both parity PASS above and about 25 min alone-time:
+
+| Submitted (UTC) | Submission | ID | B (in-sample) | Outcome |
+|---|---|---|---|---|
+| 2026-10-29 04:44 | gru128_ens6_ftall_s2 | 03xzr6om | 0.69458 | Still scoring; score and final duration pending |
+| 2026-10-29 04:44 | gru128_ens6_trlab_ftall | 2d64l9z2 | 0.69629 | Still scoring; score and final duration pending |
+
+Reload confirmed both entries, 2/5 today and 22 total. Seed 2's prediction interval is 0.66254-0.66554;
+the three-seed public range remains pending. The train-label prediction (0.6638-0.6652) and >= 0.6650
+replication decision also remain pending. Leave the remaining three slots empty under this plan.
+Receipt: `runs/submission_checks/20261029_0444_utc.json` (page text and uploaded zip hashes).
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
