@@ -41,8 +41,8 @@ def prepare(args):
     """Validate fixed role, cohort and exact initializer before allocating a GPU model."""
     if args.arm not in ARMS or type(args.seed) is not int or args.seed not in (0, 1, 2):
         raise ValueError("a prescribed arm and seed are required")
-    if not math.isfinite(args.mem_frac) or not 0 < args.mem_frac <= .30:
-        raise ValueError("memory fraction must be positive and at most 0.30")
+    if not math.isfinite(args.mem_frac) or not 0 < args.mem_frac <= experiment.TRAINING_MEMORY_FRACTION:
+        raise ValueError("memory fraction must be positive and within the amended allocation")
     directory = experiment.role_directory(f"{args.arm}_s{args.seed}")
     initial_path = directory / "initial.pt"
     if args.name and args.name != directory.name:
@@ -145,6 +145,9 @@ def run(args):
     train = Split("train", "P3", "LA16")
     validate_split(train, cohort)
     torch.cuda.set_per_process_memory_fraction(args.mem_frac)
+    free, total = torch.cuda.mem_get_info()
+    if free < int(total * args.mem_frac):
+        raise RuntimeError("free GPU memory is below the prescribed allocation")
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     torch.backends.cuda.matmul.allow_tf32 = True
@@ -161,7 +164,7 @@ def main():
     parser.add_argument("--arm", choices=ARMS, required=True)
     parser.add_argument("--seed", type=int, choices=(0, 1, 2), required=True)
     parser.add_argument("--cohort-plan", required=True)
-    parser.add_argument("--mem-frac", type=float, default=.30)
+    parser.add_argument("--mem-frac", type=float, default=experiment.TRAINING_MEMORY_FRACTION)
     parser.add_argument("--name", default="")
     parser.add_argument("--init", default="")
     run(parser.parse_args())

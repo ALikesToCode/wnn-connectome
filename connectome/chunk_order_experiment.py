@@ -30,6 +30,9 @@ __all__ = ["ARMS", "EXPERIMENT", "PROTOCOL", "PROTOCOL_SHA256", "REPO", "RUNS", 
 
 PROTOCOL = REPO / "RESEARCH_20261029_CHUNK_ORDER.md"
 PROTOCOL_SHA256 = "1c3ea0eceab4fa9a192a13ade891d425f751c1bcec32cbcf909deec6412be3b4"
+RESOURCE_AMENDMENT = REPO / "RESEARCH_20261029_CHUNK_ORDER_MEMORY.md"
+RESOURCE_SHA256 = "94178cc13e4ba3a3abee27c3304a188d910828fce4ecb6cdd4fdda760b339863"
+TRAINING_MEMORY_FRACTION = .40
 EXPERIMENT = "r15_chunk_order"
 SOURCE_FILES = ("scripts/chunk_order_prepare.py", "scripts/chunk_order_eval.py", "scripts/chunk_order_train.py",
                 "connectome/chunk_order_experiment.py", "connectome/chunk_order_metrics.py",
@@ -54,7 +57,11 @@ def role_directory(role):
 def source_receipt():
     if len(PROTOCOL_SHA256) != 64 or digest(PROTOCOL) != PROTOCOL_SHA256:
         raise ValueError("the frozen chunk-order protocol hash differs")
+    if digest(RESOURCE_AMENDMENT) != RESOURCE_SHA256:
+        raise ValueError("the frozen chunk-order resource amendment hash differs")
     return {"protocol_sha256": PROTOCOL_SHA256,
+            "resource_amendment_sha256": RESOURCE_SHA256,
+            "training_memory_fraction": TRAINING_MEMORY_FRACTION,
             "code_sha256": {name: digest(REPO / name) for name in SOURCE_FILES},
             "initial_source_sha256": digest(SOURCE), "initial_source_meta_sha256": digest(SOURCE_META),
             "teacher_meta_sha256": digest(TEACHER_META),

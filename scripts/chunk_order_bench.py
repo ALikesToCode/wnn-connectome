@@ -23,13 +23,18 @@ from connectome.chunk_order import (
     make_optimizer,
     train_epoch,
 )
+from connectome.chunk_order_experiment import (
+    RESOURCE_AMENDMENT,
+    RESOURCE_SHA256,
+    TRAINING_MEMORY_FRACTION,
+)
 from connectome.model import ModelConfig, SeqModel
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTOCOL = ROOT / "RESEARCH_20261029_CHUNK_ORDER.md"
 SOURCES = ("connectome/chunk_order.py", "connectome/model.py", "connectome/train.py",
-           "connectome/moments.py", "scripts/chunk_order_bench.py")
-SEED, REPEATS, FIT_STEPS, MEMORY_FRACTION = 2026102915, 2, 9360, .30
+           "connectome/moments.py", "connectome/chunk_order_experiment.py", "scripts/chunk_order_bench.py")
+SEED, REPEATS, FIT_STEPS, MEMORY_FRACTION = 2026102915, 2, 9360, TRAINING_MEMORY_FRACTION
 
 
 @dataclass(frozen=True)
@@ -229,9 +234,12 @@ def timing_summary(trials, cap_bytes, fit_steps=FIT_STEPS):
 def run(args):
     if args.out.exists() or not args.protocol.is_file():
         raise ValueError("the frozen protocol and a new receipt path are required")
+    if file_digest(RESOURCE_AMENDMENT) != RESOURCE_SHA256:
+        raise ValueError("the frozen resource amendment changed")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     result = {"schema_version": 1, "experiment": "r15_chunk_order", "phase": "feasibility", "passed": False,
               "started_utc": dt.datetime.now(dt.UTC).isoformat(), "protocol_sha256": file_digest(args.protocol),
+              "resource_amendment_sha256": RESOURCE_SHA256,
               "source_sha256": {name: file_digest(ROOT / name) for name in SOURCES},
               "shape": asdict(Shape()), "seed": SEED, "repeats": REPEATS, "fit_steps": FIT_STEPS,
               "memory_fraction": MEMORY_FRACTION, "warmups": {}, "trials": {arm: [] for arm in ARMS},
@@ -251,7 +259,7 @@ def run(args):
         result["device"] = {"name": torch.cuda.get_device_name(device), "physical_bytes": total,
                             "free_bytes_before": free, "allocator_cap_bytes": cap}
         if free < cap:
-            raise RuntimeError("free GPU memory is below the fixed 0.30-device allocation cap")
+            raise RuntimeError("free GPU memory is below the amended allocation cap")
         with training_settings():
             checkpoint, hosts, shape = initial_checkpoint(), synthetic_batches(Shape(), pin_memory=True), Shape()
             result["initial_sha256"] = tensor_digest(checkpoint["state_dict"].values())

@@ -213,3 +213,13 @@ def test_initializer_preserves_cpu_rng_and_is_reproducible():
     second = bench.initial_checkpoint(ModelConfig(hidden=4, d_in=4))
     assert bench.tensor_digest(first["state_dict"].values()) == bench.tensor_digest(second["state_dict"].values())
     assert torch.equal(torch.get_rng_state(), before)
+
+
+def test_changed_resource_amendment_prevents_pilot_allocation(tmp_path, monkeypatch):
+    protocol, resource = tmp_path / "protocol.md", tmp_path / "resource.md"
+    protocol.write_text("synthetic protocol")
+    resource.write_text("changed allocation")
+    monkeypatch.setattr(bench, "RESOURCE_AMENDMENT", resource)
+    monkeypatch.setattr(bench.torch.cuda, "is_available", lambda: pytest.fail("GPU queried"))
+    with pytest.raises(ValueError, match="resource amendment changed"):
+        bench.run(SimpleNamespace(out=tmp_path / "result.json", protocol=protocol))

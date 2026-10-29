@@ -136,7 +136,7 @@ def metadata(role, cohort, sources):
                      "clip": 1., "amp": "none", "loss": "mse", "row_weight": 1., "row_floor": .05,
                      "p_name": "P3", "no_valid_eval": True, "distill": "LA16", "distill_alpha": 1.,
                      "distill_weight": "label", "full_prefix_refresh": arm != "base",
-                     "prefix_chunk": 1000, "pool_size": 4,
+                     "prefix_chunk": 1000, "pool_size": 4, "mem_frac": .40,
                      "chunk_order": "round_robin4" if arm == "interleave" else "blocked",
                      "cohort_plan": cohort.receipt["plan_path"],
                      "init": str(experiment.role_directory(role) / "initial.pt")},
@@ -149,7 +149,7 @@ def metadata(role, cohort, sources):
 @pytest.mark.parametrize("field,value", [("full_prefix_refresh", False), ("chunk_order", "blocked"),
                                         ("epochs", 5), ("distill_alpha", .5), ("max_train", 256),
                                         ("freeze", "rnns"), ("boundary_norm", "layer"),
-                                        ("prefix_chunk", 2000), ("pool_size", 2)])
+                                        ("prefix_chunk", 2000), ("pool_size", 2), ("mem_frac", .30)])
 def test_recipe_rejects_algorithm_or_training_changes(tmp_path, monkeypatch, field, value):
     monkeypatch.setattr(experiment, "RUNS", tmp_path)
     cohort, sources = cohort_fixture(tmp_path), {"protocol": "test"}
@@ -297,4 +297,12 @@ def test_changed_protocol_is_rejected_before_other_source_reads(tmp_path, monkey
     monkeypatch.setattr(experiment, "PROTOCOL", path)
     assert hashlib.sha256(path.read_bytes()).hexdigest() != experiment.PROTOCOL_SHA256
     with pytest.raises(ValueError, match="protocol hash"):
+        experiment.source_receipt()
+
+
+def test_changed_resource_amendment_is_rejected_before_source_reads(tmp_path, monkeypatch):
+    path = tmp_path / "resource.md"
+    path.write_text("changed resource allocation")
+    monkeypatch.setattr(experiment, "RESOURCE_AMENDMENT", path)
+    with pytest.raises(ValueError, match="resource amendment hash"):
         experiment.source_receipt()

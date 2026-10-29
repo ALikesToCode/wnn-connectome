@@ -27,6 +27,7 @@ def validate_target_recipe(role, meta, cohort, sources):
                 "amp": "none", "loss": "mse", "row_weight": 1., "row_floor": .05, "p_name": "P3",
                 "no_valid_eval": True, "distill": "LA16", "distill_alpha": 1., "distill_weight": "label",
                 "prefix_chunk": 1000, "pool_size": 4,
+                "mem_frac": experiment.TRAINING_MEMORY_FRACTION,
                 "full_prefix_refresh": arm != "base",
                 "chunk_order": "round_robin4" if arm == "interleave" else "blocked"}
     inactive = ("train_on_valid", "no_train_data", "max_train", "bag_frac", "folds", "online_teacher",

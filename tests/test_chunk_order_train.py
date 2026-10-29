@@ -43,7 +43,7 @@ def prepared_environment(tmp_path, monkeypatch):
     for arm, checkpoint in expected.items():
         initial_directory(tmp_path / f"r15_order_{arm}_s0", checkpoint)
     args = Namespace(arm="base", seed=0, cohort_plan=str(tmp_path / "cohort.json"),
-                     mem_frac=.30, name="", init="")
+                     mem_frac=.40, name="", init="")
     return args, cohort, expected, sources
 
 
@@ -69,7 +69,7 @@ def test_prepare_preserves_exact_initializer_and_fixed_metadata(prepared_environ
 
 
 @pytest.mark.parametrize("change", [{"name": "another"}, {"init": "/wrong/initial.pt"},
-                                   {"mem_frac": .31}, {"mem_frac": 0}, {"seed": 3}, {"arm": "other"}])
+                                   {"mem_frac": .41}, {"mem_frac": 0}, {"seed": 3}, {"arm": "other"}])
 def test_prepare_rejects_unprescribed_role_or_resources_before_data(prepared_environment, change, monkeypatch):
     args = prepared_environment[0]
     for key, value in change.items():
