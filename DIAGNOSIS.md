@@ -15,6 +15,13 @@ P3 holdout comparison. No reverse-fold run or submission follows. See
 [the outcome](RESEARCH_20261029_LABEL_HALF_RESULTS.md). This does not establish a
 universal causal-model ceiling or complete the first-place objective.
 
+The event-clock review's missing student comparison also fails its predeclared
+training gate: LA64 loses 0.0011416 on dense rows, while its +0.0018059 gain at
+17-64 rows has an interval crossing zero. Positive pooled and class-3 contrasts
+provide partial timing evidence, but cannot rescue the failed benefit condition.
+No event teacher or submission follows. See
+[the corrected diagnostic](RESEARCH_20261029_EVENT_DIAGNOSTIC_RESULTS.md).
+
 Optimize for a prize-winning improvement, not preservation of a non-prize rank. Keep the current
 production artifacts immutable while using bounded, falsifiable experiments to choose a redesign.
 There is no measured winning replacement yet. The best recorded public recipe remains

@@ -34,10 +34,9 @@ finished score or upload; the rank moved from 83 to 84 as the leaderboard change
 
 ## Candidate discovery
 
-The training-objective review has returned; the causal-representation review is still
-in progress. Its unreturned conclusions have not been used. Previous negative
-results remain binding for the tested recipes, but do not establish a universal
-causal limit or prove that a frozen linear probe captures an end-to-end mechanism.
+Both training-objective and causal-representation reviews have returned. Previous
+negative results remain binding for the tested recipes, but do not establish a
+universal causal limit or prove that a frozen probe captures an end-to-end mechanism.
 
 The first selected experiment replaced the label half of valid-period fine-tuning
 with fixed LA64 targets. Its mechanism and gates remain frozen in
@@ -45,6 +44,15 @@ with fixed LA64 targets. Its mechanism and gates remain frozen in
 mean masked-B gain +0.0001799 versus a +0.0007 requirement, an interval crossing zero,
 and all three pairs losing on all-row B and the P3-weighted train holdout. No reverse
 fold or submission follows. See [the outcome](RESEARCH_20261029_LABEL_HALF_RESULTS.md).
+
+The representation review proposed an event-clock teacher. Its teacher bucket
+comparison did not measure the claimed student tradeoff and had inclusive-boundary
+and censoring problems. A separately [pre-registered diagnostic](RESEARCH_20261029_EVENT_DIAGNOSTIC.md)
+now compares the existing matched LA32/LA64 students on 400 research-exposed training
+holdout sequences. Dense harm and the within-class contrast are supported, but the
+17-64-row benefit interval includes zero, failing the fixed training gate. No event
+teacher or submission follows; see [the result](RESEARCH_20261029_EVENT_DIAGNOSTIC_RESULTS.md).
+Neither completed lane establishes a qualified improvement or a winning route.
 
 One literature direction concerns explicit uncertainty in recurrent state estimation:
 

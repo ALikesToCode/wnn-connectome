@@ -1438,6 +1438,16 @@ inclusive boundaries and sequence-end censoring first. No new B look, training,
 export or upload is authorized by a diagnostic result alone. Three slots remain
 reserved. Frozen protocol: `RESEARCH_20261029_EVENT_DIAGNOSTIC.md`.
 
+Outcome, 2026-10-29 11:52 UTC: the matched student diagnostic fails one required
+gate. LA64-minus-LA32 is -0.0011416 on dense rows and +0.0018059 in the 17-64 bucket,
+but the latter's 95% interval [-0.0005737,+0.0043880] includes zero. The pooled
+contrast (+0.0029475) and within-class-3 contrast (+0.0044902) have positive lower
+bounds; they do not override the missing benefit gate. No event teacher training,
+alternate bucket or B rescue, export or submission follows. Independent 10,000-draw
+reconstruction agrees within 1.9e-15; 32 focused tests and Ruff pass. Three slots
+remain reserved, first place unachieved. Full result and limits:
+`RESEARCH_20261029_EVENT_DIAGNOSTIC_RESULTS.md`.
+
 ## Submission plan, 2026-10-28 UTC
 
 Singles only, at most two scoring at once. Slots 1-2 stay unchanged. All candidates below are packed as
