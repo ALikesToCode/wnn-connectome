@@ -49,6 +49,7 @@ from connectome.moments import (
 )
 from connectome.objectives import weighted_histogram_loss
 from connectome.online_teacher import load_teacher, teacher_outputs
+from connectome.research_cohort import load_cohort_plan, validate_initializer
 from connectome.state_replay import ChunkReplay, validate_state_replay
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
@@ -300,6 +301,7 @@ def main():
     ap.add_argument("--state-replay", type=int, default=0,
                     help="refresh carried state with this many consumed chunks after each update (plain FP32 GRU)")
     ap.add_argument("--holdout", type=int, default=400)
+    ap.add_argument("--cohort-plan", default="", help="verified explicit train fit/holdout/reserved row partition")
     ap.add_argument("--train-on-valid", default="", help="add valid sequences to training: all | A | B")
     ap.add_argument("--valid-repeat", type=int, default=1, help="times each added valid sequence is seen per epoch")
     ap.add_argument("--max-train", type=int, default=0, help="limit training sequences (quick runs)")
@@ -309,6 +311,7 @@ def main():
     ap.add_argument("--fold", type=int, default=0, help="with --folds, leave this fold out of training")
     ap.add_argument("--eval-every", type=int, default=1)
     ap.add_argument("--eval-valid", type=int, default=0, help="valid sequences per epoch eval (0 = all)")
+    ap.add_argument("--no-valid-eval", action="store_true", help="score only the train holdout, including at the final epoch")
     ap.add_argument("--amp", default="none", help="none | bf16 | fp16")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--row-weight", type=float, default=0.0,
@@ -350,6 +353,8 @@ def main():
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    if args.cohort_plan and (args.train_on_valid or args.max_train or args.bag_frac or args.folds or args.no_train_data):
+        ap.error("--cohort-plan cannot combine with --train-on-valid, --max-train, --bag-frac, --folds or --no-train-data")
     if args.causal_scale and (args.amp != "none" or args.input_whiten or args.event_aux or args.feat_kd_dim):
         ap.error("--causal-scale supports FP32 without whitening or auxiliary hooks")
     if args.state_replay < 0 or (args.state_replay and (args.micro_batch or args.event_aux
@@ -390,6 +395,16 @@ def main():
         schedule = parse_distill_schedule(args.distill_schedule, args.epochs) if args.distill_schedule else None
     except ValueError as e:
         ap.error(str(e))
+    cohort = None
+    if args.cohort_plan:
+        try:
+            n_train = np.load(ROOT / "train/X.npy", mmap_mode="r", allow_pickle=False).shape[0]
+            cohort = load_cohort_plan(args.cohort_plan, n_train=n_train, seq_ix_path=ROOT / "train/seq_ix.npy",
+                                      chain_path=RUNS / "probes/chain_ids_m2.npy")
+            if len(cohort.reserved_ids) and not args.no_valid_eval:
+                raise ValueError("a reserved confirmation cohort requires --no-valid-eval")
+        except (ValueError, OSError) as e:
+            ap.error(str(e))
     if schedule and (args.distill or args.distill_online):
         ap.error("--distill-schedule replaces --distill and --distill-online")
     for name in dict.fromkeys(schedule or []):
@@ -483,7 +498,8 @@ def main():
             for split in (train, valid):
                 split.set_teacher(name)
                 validate_teacher_shape(split.Ta.shape, split.Y.shape, args.distill_weight)
-    tr_idx, ho_idx = holdout_split(train.n, args.holdout, seed=0)
+    tr_idx, ho_idx = ((cohort.fit_ids, cohort.holdout_ids) if cohort is not None
+                      else holdout_split(train.n, args.holdout, seed=0))
     if args.max_train:
         tr_idx = tr_idx[:args.max_train]
     if args.bag_frac:
@@ -499,6 +515,8 @@ def main():
         sources.append((valid, np.tile(vi, args.valid_repeat)))
     if args.init:
         initial = torch.load(args.init, weights_only=False, map_location=device)
+        if cohort is not None:
+            validate_initializer(initial, cohort=cohort, config=cfg)
         init_state = initial["state_dict"]
         if not hasattr(model, "lattice_heads") and not hasattr(model, "causal_scale"):
             # training-only heads of a lattice-auxiliary base are not part of the predictor
@@ -574,6 +592,8 @@ def main():
                 n_train=int(n_seq), optimizer_steps=total_steps, holdout=ho_idx.tolist()[:10],
                 **kd_meta, **event_meta, **mix_meta,
                 **conditioning_meta)
+    if cohort is not None:
+        meta["research_cohort"] = cohort.receipt
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     log = open(out / "log.jsonl", "a")
     print(f"{args.name}: {n_params} params, {n_seq} train seqs, {total_steps} steps", flush=True)
@@ -786,23 +806,29 @@ def main():
             rec["mixup_batches"] = mixed_batches
         if (epoch + 1) % args.eval_every == 0 or epoch == args.epochs - 1:
             for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):
-                vidx = np.arange(valid.n) if not args.eval_valid else np.arange(args.eval_valid)
-                rv = evaluate(m, valid, vidx, device, subsets={"B": VALID_B})
+                if not args.no_valid_eval:
+                    vidx = np.arange(valid.n) if not args.eval_valid else np.arange(args.eval_valid)
+                    rv = evaluate(m, valid, vidx, device, subsets={"B": VALID_B})
+                    rec.update({f"{tag}valid_wp": rv["wp_mask"], f"{tag}valid_B": rv.get("wp_mask_B"), f"{tag}valid_all": rv["wp_all"],
+                                f"{tag}valid_B_all": rv.get("wp_all_B"),
+                                f"{tag}valid_t0": rv["t0_mask"], f"{tag}valid_t1": rv["t1_mask"]})
                 rh = evaluate(m, train, ho_idx, device)
-                rec.update({f"{tag}valid_wp": rv["wp_mask"], f"{tag}valid_B": rv.get("wp_mask_B"), f"{tag}valid_all": rv["wp_all"],
-                            f"{tag}valid_B_all": rv.get("wp_all_B"),
-                            f"{tag}valid_t0": rv["t0_mask"], f"{tag}valid_t1": rv["t1_mask"],
-                            f"{tag}hold_all": rh["wp_all"]})
-            key = "valid_B" if args.train_on_valid == "A" else "valid_wp"
-            score = max(rec.get(key) or -1, rec.get("ema_" + key) or -1)
+                rec[f"{tag}hold_all"] = rh["wp_all"]
+            key = "hold_all" if args.no_valid_eval else ("valid_B" if args.train_on_valid == "A" else "valid_wp")
+            score = (max(rec[key], rec.get("ema_" + key, -1)) if args.no_valid_eval
+                     else max(rec.get(key) or -1, rec.get("ema_" + key) or -1))
             # the training-only head and whitening basis sit beside, never inside, the SeqModel state
             side = {} if kd is None else {"feat_kd": {"dim": args.feat_kd_dim, "weight": args.feat_kd_weight,
                                                       "state_dict": kd.state_dict()}}
+            if cohort is not None:
+                side["research_cohort"] = cohort.receipt
             for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):
                 torch.save({"config": cfg.to_json(), "state_dict": m.state_dict(), **side}, out / f"{tag}last.pt")
             if score > best:
                 best = score
-                use = ema_model if (rec.get("ema_" + key) or -1) > (rec.get(key) or -1) else model
+                ema_better = (rec.get("ema_" + key, -1) > rec[key] if args.no_valid_eval
+                              else (rec.get("ema_" + key) or -1) > (rec.get(key) or -1))
+                use = ema_model if ema_better else model
                 torch.save({"config": cfg.to_json(), "state_dict": use.state_dict(), "rec": rec, **side},
                            out / "best.pt")
         print(json.dumps(rec), flush=True)
