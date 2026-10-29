@@ -20,6 +20,20 @@ Compare it with `ftA_ens6base_ENS6_a0.5_s0` and `ftA_trlab_s0`. Their two contra
 separate final-stage warmup from the train-label initializer. Keep the pre-registered
 public advancement threshold of 0.6650; do not reinterpret it after the result.
 
+## Official results and decision
+
+At 05:13 UTC both results were finished (25m41s each). Seed 2 scored 0.66442, a new
+best and rank 81/5564. The train-label model scored 0.66405 and failed its unchanged
+0.6650 threshold. Both scores fell inside their pre-registered prediction intervals.
+Drop the train-label stage. The three public base-recipe scores span 0.00039, with
+the warmup qualification above; the minimum paired mean replacement gain stays
+0.0015. Third place remains 0.67387, leaving 0.00945 to close.
+
+The feature experiment therefore uses `gru128_ens6_e6/last.pt` and warmup 0.10,
+with `ftA_ens6base_ENS6_a0.5_s0` as its ordinary control. The missing warmup 0.03
+control is still useful for interpreting the earlier local gain, not for reopening
+the failed public decision. All three remaining public slots stay reserved.
+
 ## What the primary literature supports
 
 [DAIN](https://arxiv.org/html/1902.07892v2) learns input shift, scale and gating for

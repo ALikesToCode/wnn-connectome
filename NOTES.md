@@ -26,8 +26,10 @@ score (0.617052) exactly.
 | 2026-10-28 | lstm128_kd12_ftall_ro (lstm128_kd12_ftall + all-valid readout) | | (A analog 0.68064) | 0.65999 | 37m51s |
 | 2026-10-28 | lstm128_kd12_ftall_e8_ro (8-epoch all-valid fine-tune + readout) | | (A analog 0.68076) | 0.66001 | 37m36s |
 | 2026-10-28 | gru128_ens6e6 (GRU128 student of the ENS6 causal ensemble, train only) | 0.68938 | 0.68236 | 0.66162 | 24m31s |
-| 2026-10-28 | gru128_ens6_ftall (gru128_ens6e6 fine-tuned on all valid, ENS6 alpha 0.5, no head) | | (A analog 0.68376) | **0.66404** | 24m51s |
+| 2026-10-28 | gru128_ens6_ftall (gru128_ens6e6 fine-tuned on all valid, ENS6 alpha 0.5, no head) | | (A analog 0.68376) | 0.66404 | 24m51s |
 | 2026-10-28 | gru128_ens6_ftall_s1 (seed 1 of the row above, base and fine-tune) | | (in-sample 0.69451) | 0.66403 | 25m16s |
+| 2026-10-29 | gru128_ens6_ftall_s2 (seed 2 base and fine-tune, warmup 0.03) | | (in-sample 0.69458) | **0.66442** | 25m41s |
+| 2026-10-29 | gru128_ens6_trlab_ftall (train-label stage, then all-valid fine-tune) | | (in-sample 0.69629) | 0.66405 | 25m41s |
 
 Takeaways:
 - Row weighting by P(is_scored) moved the leaderboard 3.5x more than validation
@@ -1320,8 +1322,8 @@ Submitted the two remaining planned singles in order, both parity PASS above and
 
 | Submitted (UTC) | Submission | ID | B (in-sample) | Outcome |
 |---|---|---|---|---|
-| 2026-10-29 04:44 | gru128_ens6_ftall_s2 | 03xzr6om | 0.69458 | Still scoring; score and final duration pending |
-| 2026-10-29 04:44 | gru128_ens6_trlab_ftall | 2d64l9z2 | 0.69629 | Still scoring; score and final duration pending |
+| 2026-10-29 04:44 | gru128_ens6_ftall_s2 | 03xzr6om | 0.69458 | 0.66442, 25m41s; within prediction |
+| 2026-10-29 04:44 | gru128_ens6_trlab_ftall | 2d64l9z2 | 0.69629 | 0.66405, 25m41s; within prediction, below advancement gate |
 
 Reload confirmed both entries, 2/5 today and 22 total. Seed 2's prediction interval is 0.66254-0.66554;
 the three-seed public range remains pending. The train-label prediction (0.6638-0.6652) and >= 0.6650
@@ -1345,6 +1347,21 @@ Compare its final checkpoint with the existing control and `ftA_trlab_s0` using 
 masked B, all-row B, per-target scores, train holdout, and B with known A-chain links removed. This
 separates ramp effect from initializer effect; it does not itself qualify another submission. No
 additional public slot is allocated until the two official results and local evidence have been reviewed.
+
+Outcome, 2026-10-29 05:13 UTC: both singles finished in 25m41s. Seed 2 scored **0.66442**, inside
+0.66254-0.66554 and +0.00038 above the previous best. The live leaderboard now shows **81/5564**
+(previously 92), with third at 0.67387 and a remaining gap of 0.00945. The three recorded base-recipe
+scores span 0.00039 (0.66403-0.66442); seeds 1/2 share the same warmup and also span 0.00039.
+This small sample does not establish a population noise bound. Twice the observed range is 0.00078,
+so the pre-registered minimum paired mean replacement gain remains 0.0015 over three matched seeds.
+
+The train-label candidate scored **0.66405**, inside 0.6638-0.6652 but 0.00095 below its fixed
+0.6650 advancement gate. Drop the train-label stage; do not spend a slot on its replicate. Its local
+B gain did not earn public advancement, and the warmup confound prevents attributing its score to
+labels alone. No additional submission: 2/5 used, zero scoring, three reserved. The next local work is
+the missing warmup control and the fixed causal-scale test in `RESEARCH_20261029_PUBLIC_FOLLOWUP.md`.
+Only a new qualified submission plan can release another slot.
+Receipt: `runs/submission_checks/20261029_0513_utc.json` (official page text, rank and decision).
 
 ## Submission plan, 2026-10-28 UTC
 
