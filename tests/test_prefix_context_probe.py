@@ -337,3 +337,30 @@ def test_cli_rejects_invalid_or_research_options_before_input_access(tmp_path, m
     with pytest.raises(SystemExit) as error:
         probe.main()
     assert error.value.code == 2 and not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("flags,expected", [((), "cuda:0"), (("--device", "cuda"), "cuda:0"),
+                                           (("--device", "cuda:0"), "cuda:0"), (("--device", "cpu"), "cpu")])
+def test_cli_resolves_index_before_cuda_memory_limit(tmp_path, monkeypatch, flags, expected):
+    from torch.cuda._utils import _get_device_index
+
+    class BeforeData(Exception):
+        pass
+
+    calls = []
+
+    def memory_limit(fraction, device):
+        # Use the installed API's validator without initializing or allocating on a GPU.
+        calls.append((fraction, _get_device_index(device)))
+
+    def stop(device):
+        assert str(device) == expected
+        raise BeforeData
+
+    monkeypatch.setattr(torch.cuda, "set_per_process_memory_fraction", memory_limit)
+    monkeypatch.setattr(probe, "load_base", stop)
+    monkeypatch.setattr(sys, "argv", ["probe", "--out", str(tmp_path / "result.json"), *flags])
+    with pytest.raises(BeforeData):
+        probe.main()
+    assert calls == ([] if expected == "cpu" else [(.3, 0)])
+    assert not list(tmp_path.iterdir())
