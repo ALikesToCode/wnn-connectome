@@ -111,6 +111,9 @@ Receipts under `runs/r13_fast_memory/`:
   codes and log hashes. Successful command execution is separate from the failed
   accuracy decision.
 - `independent_check.py`, `independent_check.json`: independent reconstruction.
+- `cache_manifest.json`: source and array metadata retained after removing the
+  4.5 GiB generated cache. Both services were inactive and no open cache files
+  were found. The cache can be regenerated from the frozen plan and source.
 
 The best last-verified public score remains 0.66442, rank 84/5574 at 11:01 UTC,
 against first place 0.67450. This experiment creates no new public result and
