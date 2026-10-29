@@ -232,6 +232,9 @@ def test_cli_keeps_label_distillation_and_validation_controls_available(tmp_path
     monkeypatch.setattr(sys, "argv", ["train", "--name", "synthetic", "--boundary-norm", mode,
                                       "--distill", "LA16", "--distill-alpha", "1", "--no-valid-eval"])
     monkeypatch.delenv("CONNECTOME_MEM_FRAC", raising=False)
+    # main changes these switches before the intercepted model construction.
+    for backend in (torch.backends.cuda.matmul, torch.backends.cudnn):
+        monkeypatch.setattr(backend, "allow_tf32", backend.allow_tf32)
     monkeypatch.setattr(train, "RUNS", tmp_path / "runs")
     monkeypatch.setattr(train, "SeqModel", capture)
     monkeypatch.setattr(train, "Split", lambda *args, **kwargs: pytest.fail("opened real data"))
