@@ -106,6 +106,8 @@ def report_metadata(args, recipe, names, arrays, sample, windows):
 
 def run_probe(args, cfg, ck, recipe, names, arrays, sample, windows):
     device = torch.device(args.device)
+    if device.type == "cuda" and device.index is None:
+        device = torch.device("cuda", torch.cuda.current_device())
     if device.type == "cuda" and args.mem_frac:
         torch.cuda.set_per_process_memory_fraction(args.mem_frac, device)
     torch.set_num_threads(2)

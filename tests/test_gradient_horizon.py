@@ -64,6 +64,25 @@ def test_failed_parity_retains_report_and_vectors(tmp_path, monkeypatch):
     assert out.with_suffix(".vectors.npz").is_file()
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("device", [None, "cuda:0"])
+def test_cli_cuda_memory_cap_with_default_and_explicit_device(tmp_path, monkeypatch, device):
+    _, _, out = setup_cli(tmp_path, monkeypatch)
+    arguments = sys.argv[:-2]
+    if device is not None:
+        arguments.extend(["--device", device])
+    monkeypatch.setattr(sys, "argv", arguments)
+    previous = torch.cuda.get_per_process_memory_fraction(0)
+    try:
+        mod.main()
+        assert torch.cuda.get_per_process_memory_fraction(0) == pytest.approx(.3)
+        report = json.loads(out.read_text())
+        assert report["status"] == "complete" and report["peak_gpu_bytes"] > 0
+        assert report["parameters_unchanged"]
+    finally:
+        torch.cuda.set_per_process_memory_fraction(previous, 0)
+
+
 def test_signed_aggregate_keeps_cancellation_and_uses_mean_vectors():
     sums = {"0": {"production": torch.tensor([4., 0.], dtype=torch.float64)},
             "8": {"production": torch.tensor([0., 4.], dtype=torch.float64)}}
