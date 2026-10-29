@@ -34,3 +34,31 @@ def test_teacher_mix_rejects_bad_inputs_without_publication(tmp_path):
         mix([p], tmp_path / 'bad.npy', [1])
     assert not (tmp_path / 'bad.npy').exists()
     assert not list(tmp_path.glob('.teacher-mix-*'))
+
+
+def test_float32_mix_preserves_average_without_additional_half_rounding(tmp_path):
+    paths = [tmp_path / 'a.npy', tmp_path / 'b.npy']
+    a = np.full((3, 7, 2), 0.5, np.float16)
+    b = np.full_like(a, 0.0001)
+    np.save(paths[0], a)
+    np.save(paths[1], b)
+    out = tmp_path / 'float32.npy'
+    mix(paths, out, [1, 1], block=2, dtype='float32')
+    actual = np.load(out)
+    expected = 0.5 * a.astype(np.float32) + 0.5 * b.astype(np.float32)
+    assert actual.dtype == np.float32
+    np.testing.assert_array_equal(actual, expected)
+    assert np.any(actual != expected.astype(np.float16).astype(np.float32))
+    np.testing.assert_array_equal(np.load(paths[0]), a)
+    np.testing.assert_array_equal(np.load(paths[1]), b)
+
+
+@pytest.mark.parametrize('dtype', ['int32', 'float64', 'bool'])
+def test_teacher_mix_rejects_unsupported_output_dtype(tmp_path, dtype):
+    source = tmp_path / 'source.npy'
+    np.save(source, np.ones((1, 3, 2), np.float16))
+    out = tmp_path / 'out.npy'
+    with pytest.raises(ValueError, match='output dtype'):
+        mix([source], out, [1], dtype=dtype)
+    assert not out.exists()
+    assert not list(tmp_path.glob('.teacher-mix-*'))
