@@ -1,7 +1,10 @@
 import copy
+import hashlib
 import json
+import random
 import sys
 
+import numpy as np
 import pytest
 import torch
 
@@ -136,8 +139,13 @@ def test_subset_state_uses_sequence_axis_for_features_and_recurrences():
     assert not actual[1][0].requires_grad
 
 
-def tiny_training(batches=3, future_delta=0):
+def tiny_training(batches=3, future_delta=0, feature_stats=False, captured=None):
     model, x = fixture()
+    if feature_stats:
+        model.feat_mean.fill_(.3)
+        model.feat_std.fill_(1.7)
+    if captured is not None:
+        captured[0] = copy.deepcopy(model.state_dict())
     x[:, 18:] += future_delta
     y = torch.randn(4, 24, 2, dtype=torch.float64)
     target = torch.randn_like(y).clamp(-2, 2)
@@ -155,6 +163,8 @@ def tiny_training(batches=3, future_delta=0):
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1)
             optimizer.step()
+            if captured is not None:
+                captured[len(losses) + 1] = copy.deepcopy(model.state_dict())
             scheduler.step()
             state = train.detach(state)
             losses.append(float(loss.detach()))
@@ -174,6 +184,7 @@ def test_instrumentation_does_not_change_actual_updates_losses_or_rng():
             torch.testing.assert_close(observed_opt["state"][key][field], value[field], rtol=0, atol=0)
     assert torch.equal(rng, observed_rng)
     assert observer.steps == 12 and len(observer.records) == 6
+    assert observer.snapshots == []
     assert [r["prefix_rows"] for r in observer.records] == [0, 6, 18] * 2
     assert observer.records[0]["full_vs_carried"]["mae"] < 1e-12
     assert observer.records[-1]["full_vs_carried"]["mae"] > 1e-8
@@ -197,6 +208,79 @@ def test_future_chunks_cannot_change_earlier_audit_observations():
             tiny_training(batches=1, future_delta=delta)
         reports.append(observer.records)
     assert reports[0] == reports[1]
+
+
+def test_snapshots_capture_only_exact_requested_updates_without_changing_training(tmp_path):
+    expected_states = {}
+    expected, losses, opt, rng = tiny_training(feature_stats=True, captured=expected_states)
+    observer = ReplayAudit([0], [0], max_batches=3, snapshot_updates=(0, 1, 7, 12), snapshot_dir=tmp_path)
+    with observer.installed():
+        actual, observed_losses, observed_opt, observed_rng = tiny_training(feature_stats=True)
+    assert [r["completed_updates"] for r in observer.snapshots] == [0, 1, 7, 12]
+    assert len(list(tmp_path.glob("*.pt"))) == 4
+    assert losses == observed_losses and torch.equal(rng, observed_rng)
+    for key in expected:
+        torch.testing.assert_close(actual[key], expected[key], rtol=0, atol=0)
+    for key, value in opt["state"].items():
+        for field in value:
+            torch.testing.assert_close(observed_opt["state"][key][field], value[field], rtol=0, atol=0)
+    for receipt in observer.snapshots:
+        step = receipt["completed_updates"]
+        path = tmp_path / f"step_{step:06d}.pt"
+        assert receipt["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+        snapshot = torch.load(path, weights_only=True)
+        assert snapshot["snapshot_provenance"]["completed_updates"] == step
+        assert snapshot["config"] == ModelConfig(hidden=4, d_in=5, layers=2).to_json()
+        for key, tensor in snapshot["state_dict"].items():
+            torch.testing.assert_close(tensor, expected_states[step][key], rtol=0, atol=0)
+    assert observer.snapshots[0]["phase"] == "initialized_after_feature_stats"
+    assert observer.snapshots[-1]["phase"] == "after_optimizer_update"
+    assert observer.snapshots[-1]["batch"] == 2
+    assert observer.snapshots[-1]["completed_chunks_in_batch"] == 4
+
+
+def test_snapshot_preserves_gradients_rng_modes_and_transient_attributes(tmp_path):
+    model, _ = fixture()
+    model.rnns[0].eval()
+    model.aux_out = torch.ones(2, requires_grad=True)
+    transient = model.aux_out
+    for parameter in model.parameters():
+        parameter.grad = torch.ones_like(parameter)
+    before = copy.deepcopy(model.state_dict())
+    modes = [module.training for module in model.modules()]
+    torch_rng, numpy_rng, python_rng = torch.get_rng_state(), np.random.get_state(), random.getstate()
+    observer = ReplayAudit([0], [0], snapshot_updates=(0,), snapshot_dir=tmp_path)
+    observer.model = model
+    observer.capture_snapshot()
+    assert model.aux_out is transient and [module.training for module in model.modules()] == modes
+    assert torch.equal(torch_rng, torch.get_rng_state()) and python_rng == random.getstate()
+    after_rng = np.random.get_state()
+    assert numpy_rng[0] == after_rng[0] and numpy_rng[2:] == after_rng[2:]
+    np.testing.assert_array_equal(numpy_rng[1], after_rng[1])
+    for name, value in model.state_dict().items():
+        torch.testing.assert_close(value, before[name], rtol=0, atol=0)
+    for parameter in model.parameters():
+        torch.testing.assert_close(parameter.grad, torch.ones_like(parameter), rtol=0, atol=0)
+
+
+def test_disabled_snapshot_does_not_create_destination(tmp_path):
+    destination = tmp_path / "unused"
+    observer = ReplayAudit([0], [0], max_batches=1, snapshot_dir=destination)
+    with observer.installed():
+        tiny_training(batches=1)
+    assert not destination.exists() and observer.snapshots == []
+
+
+def test_snapshot_refuses_existing_file_at_setup_and_creation(tmp_path):
+    path = tmp_path / "step_000000.pt"
+    observer = ReplayAudit([0], [0], snapshot_updates=(0,), snapshot_dir=tmp_path)
+    path.write_bytes(b"existing checkpoint")
+    observer.model, _ = fixture()
+    with pytest.raises(FileExistsError):
+        observer.capture_snapshot()
+    with pytest.raises(FileExistsError, match="snapshot exists"):
+        ReplayAudit([0], [0], snapshot_updates=(0,), snapshot_dir=tmp_path)
+    assert path.read_bytes() == b"existing checkpoint" and observer.snapshots == []
 
 
 def test_bound_stops_before_next_batch_after_complete_optimizer_steps():
@@ -261,13 +345,16 @@ def test_training_summary_separates_trajectory_and_final_control_score(tmp_path)
 def test_cli_reports_bounded_run_and_refuses_overwrite(tmp_path, monkeypatch):
     out = tmp_path / "audit"
     monkeypatch.setattr(sys, "argv", ["audit", "--out", str(out), "--max-batches", "3",
-                                      "--batches", "0", "2", "--chunks", "0", "3"])
+                                      "--batches", "0", "2", "--chunks", "0", "3", "--snapshot-updates", "0", "4"])
     monkeypatch.setattr(train, "main", lambda: tiny_training(batches=4))
     main()
     report = json.loads((out / "report.json").read_text())
     assert report["status"] == "batch_limit_reached" and report["completed_optimizer_steps"] == 12
     assert report["failure"] is None and report["source_unchanged"]
     assert len(report["records"]) == 4
+    assert [r["completed_updates"] for r in report["snapshots"]] == [0, 4]
+    assert report["snapshot_updates_missing"] == []
+    assert report["snapshots"][1]["source_sha256"] == report["source_sha256"]
     with pytest.raises(SystemExit):
         main()
 

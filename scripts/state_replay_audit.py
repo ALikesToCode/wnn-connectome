@@ -108,20 +108,53 @@ def differences(a, b, segment=100):
 class ReplayAudit:
     """Observe real forward/loss/update calls without implementing a trainer."""
 
-    def __init__(self, batches, chunks, sequences=8, max_batches=20, seed=20261029, horizons=(1, 2, 4, 8)):
+    def __init__(self, batches, chunks, sequences=8, max_batches=20, seed=20261029, horizons=(1, 2, 4, 8),
+                 snapshot_updates=(), snapshot_dir=None):
         if sequences < 1 or max_batches < 1 or not batches or not chunks:
             raise ValueError("positive bounds and nonempty audit selections are required")
         if min(batches) < 0 or max(batches) >= max_batches or min(chunks) < 0:
             raise ValueError("audit batch/chunk indices are outside the bounds")
         if any(not isinstance(h, int) or h < 1 for h in horizons):
             raise ValueError("replay horizons must be positive integers")
+        if any(not isinstance(step, int) or step < 0 for step in snapshot_updates):
+            raise ValueError("snapshot updates must be nonnegative integers")
+        if snapshot_updates and snapshot_dir is None:
+            raise ValueError("requested snapshots need a destination directory")
         self.batches, self.chunks = set(batches), set(chunks)
         self.horizons = tuple(sorted({1, *horizons}))
         self.sequences, self.max_batches, self.seed = sequences, max_batches, seed
         self.batch, self.chunk, self.steps = -1, 0, 0
         self.history, self.entering_states, self.pending = [], [], None
         self.optimizer, self.last_update_learning_rates = None, None
+        self.model = None
+        self.snapshot_updates = set(snapshot_updates)
+        self.snapshot_dir = None if snapshot_dir is None else Path(snapshot_dir)
+        self.snapshots, self.snapshot_provenance = [], {}
+        for step in self.snapshot_updates:
+            path = self.snapshot_dir / f"step_{step:06d}.pt"
+            if path.exists():
+                raise FileExistsError(f"snapshot exists: {path}")
         self.records = []
+
+    def capture_snapshot(self):
+        """Save only explicitly requested model versions; never touch optimizer state."""
+        if self.steps not in self.snapshot_updates or any(r["completed_updates"] == self.steps for r in self.snapshots):
+            return
+        if self.model is None:
+            raise RuntimeError("cannot snapshot before observing the initialized training model")
+        self.snapshot_dir.mkdir(parents=True, exist_ok=True)
+        path = self.snapshot_dir / f"step_{self.steps:06d}.pt"
+        provenance = {**self.snapshot_provenance, "completed_updates": self.steps,
+                      "batch": self.batch, "completed_chunks_in_batch": self.chunk,
+                      "phase": "initialized_after_feature_stats" if self.steps == 0 else "after_optimizer_update",
+                      "before_scheduler_step": self.steps > 0,
+                      "last_update_learning_rates": self.last_update_learning_rates}
+        state = {name: value.detach().cpu().clone() for name, value in self.model.state_dict().items()}
+        with path.open("xb") as stream:
+            torch.save({"config": self.model.cfg.to_json(), "state_dict": state,
+                        "snapshot_provenance": provenance}, stream)
+        self.snapshots.append({**provenance, "path": str(path.resolve()),
+                               "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
 
     def forward(self, original, model, x, state=None):
         if not model.training or not torch.is_grad_enabled():
@@ -134,6 +167,9 @@ class ReplayAudit:
             selected = np.random.default_rng(self.seed + self.batch).choice(
                 len(x), min(len(x), self.sequences), replace=False)
             self.positions = torch.as_tensor(np.sort(selected), device=x.device)
+        self.model = model
+        if self.steps == 0:
+            self.capture_snapshot()
         result = original(model, x, state)
         if self.batch in self.batches:
             current = x.detach().index_select(0, self.positions)
@@ -202,6 +238,7 @@ class ReplayAudit:
             self.last_update_learning_rates = [float(group["lr"]) for group in optimizer.param_groups]
             result = original_step(optimizer, *args, **kwargs)
             self.steps += 1
+            self.capture_snapshot()
             return result
 
         with patch.object(SeqModel, "forward", forward), patch.object(train, "weighted_mse", loss), \
@@ -303,17 +340,21 @@ def main():
     ap.add_argument("--chunks", type=int, nargs="+", default=[0, 1, 5, 10, 19])
     ap.add_argument("--sequences", type=int, default=8)
     ap.add_argument("--horizons", type=int, nargs="+", default=[1, 2, 4, 8])
+    ap.add_argument("--snapshot-updates", type=int, nargs="*", default=[],
+                    help="save these completed optimizer updates; 0 saves initialization after feature statistics")
     args = ap.parse_args()
-    try:
-        observer = ReplayAudit(args.batches, args.chunks, args.sequences, args.max_batches, horizons=args.horizons)
-    except ValueError as exc:
-        ap.error(str(exc))
     if args.out.exists():
         ap.error("output exists; choose a new audit directory")
+    try:
+        observer = ReplayAudit(args.batches, args.chunks, args.sequences, args.max_batches, horizons=args.horizons,
+                               snapshot_updates=args.snapshot_updates, snapshot_dir=args.out / "checkpoints")
+    except ValueError as exc:
+        ap.error(str(exc))
     args.out.mkdir(parents=True)
     torch.set_num_threads(2)
     argv = recipe(args.out.resolve() / "training")
     before, start, git_start = hashes(), time.time(), train.git_sha()
+    observer.snapshot_provenance = {"git_start": git_start, "source_sha256": before, "trainer_argv": argv}
     status, failure = "training_finished", None
     try:
         with observer.installed(), patch.object(sys, "argv", argv):
@@ -331,6 +372,9 @@ def main():
                   "source_unchanged": before == hashes(), "trainer_argv": argv,
                   "audit_args": {**vars(args), "out": str(args.out)}, "sampling_seed": observer.seed,
                   "completed_optimizer_steps": observer.steps, "elapsed_seconds": time.time() - start,
+                  "snapshots": observer.snapshots,
+                  "snapshot_updates_missing": sorted(observer.snapshot_updates -
+                                                     {r["completed_updates"] for r in observer.snapshots}),
                   "records": observer.records, "stage_summary": summarize(observer.records), **progress,
                   "horizon_selection": select_horizon(observer.records, progress["batches_per_epoch"]),
                   "limitations": [(f"Observed {observer.steps} optimizer updates and {progress['epochs_completed']} "
