@@ -1294,6 +1294,36 @@ faster kernels, low rank and int8/BF16 engines have nothing to deploy.
   rather than assuming the latter must win; seed soups of fine-tunes from one base cost nothing at inference
   (tools/soup.py). See RESEARCH.md for the extended source list and untried directions.
 
+## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
+
+Allocate one discretionary public probe before the UTC reset. This releases one
+previously reserved slot; it does not promote any failed local experiment or
+change the three-matched-seed replacement requirement. The daily quota resets at
+00:00 UTC independently of whether all five slots are used.
+
+At 23:21 UTC the account is 86/5583, best 0.66442, 2/5 today, 22 total, none
+scoring. All 22 prior results match the public table; no new score needs adding.
+Submit only `gru128_la16e6_ftall.zip`, the existing unsubmitted no-readout backup
+from the October 28 plan. It directly distills LA16, then uses four all-valid
+fine-tune epochs. Its A-only analog has B 0.68262; the production valid score
+0.70270 is in-sample. This is an exploratory transfer measurement, not a locally
+qualified replacement for ENS6.
+
+Archive: 856,247 bytes, SHA256
+614d7850678bf42593c8132080f79d71bb8e7d26a2f9b4800d4b3d9aa1ff4195.
+ZIP CRC and all four file comparisons with the existing export directory pass.
+Fresh float32 parity on two complete valid sequences passes at max error
+1.967e-6 (tolerance 1e-4); the earlier unpacked smoke check also passed.
+Single GRU128x2, unchanged CPU engine, no future input: previous local measurement
+23.40 us/row and planned scorer budget 27-33 minutes, below the 40-minute ceiling.
+
+Pre-submission prediction: public 0.660-0.665, speculative. Decision: record the
+result, with no automatic second upload. A score at least 0.6650 warrants a
+separate matched-replication proposal; below that, park this backup. Any production
+recipe replacement still needs at least +0.0015 paired mean over three matched
+seeds. Follow this one submission to a terminal result and record its scoring time.
+Preflight receipt: `runs/submission_checks/20261029_2321_la16_before.json`.
+
 ## Submission plan, 2026-10-28/29 UTC (public seed noise)
 
 Purpose: measure how much the public score moves by seed alone for the current best recipe, so later paired
