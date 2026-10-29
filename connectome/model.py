@@ -22,6 +22,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from connectome.book import BookEncoder
+from connectome.causal_scale import CausalScale, validate_causal_scale
 from connectome.input_interaction import InputInteraction, validate_input_interaction
 from connectome.lattice import SUPPORT as LATTICE_SUPPORT
 from connectome.min_gru import MinGRU, validate_min_gru_tau
@@ -55,6 +56,7 @@ class ModelConfig:
     extra: dict = field(default_factory=dict)
 
     def __post_init__(self):
+        validate_causal_scale(self)
         validate_min_gru_tau(self.rnn, self.extra.get("min_gru_tau_max", 0))
         validate_input_interaction(self.extra.get("input_interaction", ""),
                                    self.extra.get("interaction_rank", 0), self.d_in, self.extra)
@@ -190,6 +192,9 @@ class SeqModel(nn.Module):
             with torch.random.fork_rng(devices=[]):
                 self.input_interaction = InputInteraction(nf, cfg.d_in, cfg.extra["interaction_rank"],
                                                           cfg.extra["input_interaction"])
+        if cfg.extra.get("causal_scale"):
+            with torch.random.fork_rng(devices=[]):
+                self.causal_scale = CausalScale(cfg.extra["causal_scale"], XS_GROUPS)
 
     # ---- causal feature transform -------------------------------------------------
     def init_feat_state(self, x0: torch.Tensor):
@@ -291,6 +296,11 @@ class SeqModel(nn.Module):
             fstate, hs = self.init_feat_state(x[:, 0]), [None] * n_states
         else:
             fstate, hs = state
+        scale_state = None
+        if hasattr(self, "causal_scale") and not fresh:
+            if not isinstance(fstate, (tuple, list)) or len(fstate) != 4:
+                raise ValueError("causal_scale requires its two carried statistics after the canonical feature state")
+            fstate, scale_state = fstate[:2], fstate[2:]
         x_prev = fstate[0]
         f, fstate = self.features(x, fstate)
         u = (f - self.feat_mean) / self.feat_std
@@ -298,6 +308,10 @@ class SeqModel(nn.Module):
         drop = float(self.cfg.extra.get("dropout", 0.0)) if self.training else 0.0
         if self.cfg.d_in:
             projected = self.inp(u)
+            if hasattr(self, "causal_scale"):
+                addition, scale_state = self.causal_scale(u[..., :N_FEATURES], scale_state, ema_scan)
+                projected = projected + addition
+                fstate = (*fstate, *scale_state)
             if hasattr(self, "input_interaction"):
                 projected = projected + self.input_interaction(u)
             if hasattr(self, "book_encoder"):

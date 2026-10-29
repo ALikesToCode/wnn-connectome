@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from connectome.causal_scale import load_scale_warmstart
 from connectome.conditioning import InputConditioner, fit_input_whitening
 from connectome.data import (
     ROOT,
@@ -268,6 +269,8 @@ def main():
     ap.add_argument("--input-interaction", choices=("", "bilinear", "additive"), default="",
                     help="experimental low-rank input residual and matched additive control; not yet exportable")
     ap.add_argument("--interaction-rank", type=int, default=0, help="positive width required by --input-interaction")
+    ap.add_argument("--causal-scale", choices=("", "normalized", "unscaled"), default="",
+                    help="fixed causal scale branch or its unscaled control; not yet exportable")
     ap.add_argument("--book-encoder", action="store_true", help="depth-convolutional book encoder (teacher-only export)")
     ap.add_argument("--hist-bins", type=int, default=0, help="bins per target in an HL-Gauss head")
     ap.add_argument("--hist-readout", action="store_true", help="predict histogram expectation instead of the point head")
@@ -347,6 +350,8 @@ def main():
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    if args.causal_scale and (args.amp != "none" or args.input_whiten or args.event_aux or args.feat_kd_dim):
+        ap.error("--causal-scale supports FP32 without whitening or auxiliary hooks")
     if args.state_replay < 0 or (args.state_replay and (args.micro_batch or args.event_aux
                                                        or args.feat_kd_dim or args.amp != "none")):
         ap.error("--state-replay needs a nonnegative chunk count and FP32 without microbatches or auxiliary hooks")
@@ -431,26 +436,15 @@ def main():
     for part in filter(None, args.drop_cols.split(",")):
         a, _, b = part.partition("-")
         drop_cols += list(range(int(a), int(b or a) + 1))
-    mem_frac = args.mem_frac or float(os.environ.get("CONNECTOME_MEM_FRAC", "0"))
-    if mem_frac:
-        torch.cuda.set_per_process_memory_fraction(mem_frac)
-
-    torch.manual_seed(args.seed)
-    np.random.seed(args.seed)
-    torch.backends.cuda.matmul.allow_tf32 = True
-    torch.backends.cudnn.allow_tf32 = True
-    device = torch.device("cuda")
-    teacher = load_teacher(args.online_teacher, device) if args.online_teacher else None
-    if args.feat_kd_dim > (teacher.head1.out_channels if teacher is not None else 0):
-        ap.error("--feat-kd-dim cannot exceed the teacher's feature width")
-    cfg = ModelConfig(
-        feat_diff=not args.no_diff,
-        ema_alphas=tuple(float(a) for a in args.ema.split(",") if a),
-        d_in=args.d_in, in_act=args.in_act, rnn=args.rnn, hidden=args.hidden,
-        layers=args.layers, residual=args.residual, head_hidden=args.head_hidden,
-        extra={k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
+    cfg_values = {
+        "feat_diff": not args.no_diff,
+        "ema_alphas": tuple(float(a) for a in args.ema.split(",") if a),
+        "d_in": args.d_in, "in_act": args.in_act, "rnn": args.rnn, "hidden": args.hidden,
+        "layers": args.layers, "residual": args.residual, "head_hidden": args.head_hidden,
+        "extra": {k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
                                  ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
                                  ("input_interaction", args.input_interaction), ("interaction_rank", args.interaction_rank),
+                                 ("causal_scale", args.causal_scale),
                                  ("event_rnn", args.event_rnn), ("instrument_memory", args.instrument_memory),
                                  ("instrument_clock", args.instrument_clock if args.instrument_memory else ""),
                                  ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),
@@ -459,11 +453,23 @@ def main():
                                  ("hist_readout", args.hist_readout), ("min_gru_tau_max", args.min_gru_tau_max),
                                  ("lattice_aux", args.lattice_aux))
                if v or (k == "min_gru_tau_max" and args.rnn == "mingru")},
-    )
+    }
     try:
+        cfg = ModelConfig(**cfg_values)
         validate_state_replay(cfg, args.state_replay)
     except ValueError as e:
         ap.error(str(e))
+    mem_frac = args.mem_frac or float(os.environ.get("CONNECTOME_MEM_FRAC", "0"))
+    if mem_frac:
+        torch.cuda.set_per_process_memory_fraction(mem_frac)
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    device = torch.device("cuda")
+    teacher = load_teacher(args.online_teacher, device) if args.online_teacher else None
+    if args.feat_kd_dim > (teacher.head1.out_channels if teacher is not None else 0):
+        ap.error("--feat-kd-dim cannot exceed the teacher's feature width")
     out = RUNS / args.name
     out.mkdir(parents=True, exist_ok=True)
     model = SeqModel(cfg).to(device)
@@ -492,11 +498,15 @@ def main():
                                                            np.setdiff1d(np.arange(valid.n), VALID_B))
         sources.append((valid, np.tile(vi, args.valid_repeat)))
     if args.init:
-        init_state = torch.load(args.init, weights_only=False, map_location=device)["state_dict"]
-        if not hasattr(model, "lattice_heads"):
+        initial = torch.load(args.init, weights_only=False, map_location=device)
+        init_state = initial["state_dict"]
+        if not hasattr(model, "lattice_heads") and not hasattr(model, "causal_scale"):
             # training-only heads of a lattice-auxiliary base are not part of the predictor
             init_state = {k: v for k, v in init_state.items() if not k.startswith("lattice_heads.")}
-        model.load_state_dict(init_state)
+        if hasattr(model, "causal_scale"):
+            load_scale_warmstart(model, init_state, initial.get("config"))
+        else:
+            model.load_state_dict(init_state)
     else:
         fit_feature_stats(model, train, tr_idx[:48], device)
     conditioning, conditioning_meta = None, {}
