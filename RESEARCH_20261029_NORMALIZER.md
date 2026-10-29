@@ -84,3 +84,74 @@ After valid-A fine-tuning, the existing all-row validation score combines fitted
 with B. It cannot certify B's all-row performance. Expose B-only all-row and per-target
 metrics without changing training, then compare existing candidate checkpoints.
 This repairs observability; it is not a predictive improvement by itself.
+
+## Results and decision
+
+Both probes ran from committed source `020a8e3`, after the protocol above was fixed.
+Each evaluated 160 chunks from eight 128-sequence fitting batches. All reconstruction
+and repeat controls passed, parameters and buffers were unchanged, and every repeated
+gradient was identical. The largest reconstruction error used 11.78% of its allowed
+absolute-plus-relative tolerance. Both runs used about 3.34 GB peak GPU allocation
+and took 41.7 seconds. The independently recomputed population denominators match
+the earlier CPU scan.
+
+Scale-adjusted signed-gradient differences, as a percentage of the fixed-denominator
+gradient norm:
+
+| Checkpoint / block | All eight batches | First four | Last four |
+|---|---:|---:|---:|
+| Early / input | 0.832% | 1.265% | 0.635% |
+| Early / GRU 1 | 0.644% | 0.917% | 0.430% |
+| Early / GRU 2 | 0.644% | 0.823% | 0.492% |
+| Final / input | 6.974% | 8.575% | 6.701% |
+| Final / GRU 1 | 6.387% | 9.050% | 5.886% |
+| Final / GRU 2 | 5.215% | 8.210% | 4.830% |
+
+**Reject advancement under the predeclared screen.** No early block meets either
+the 5% aggregate or 2.5% half-cohort threshold. The final checkpoint's larger
+relative effects cannot rescue that failure; its aggregate gradient norm is also
+much smaller (0.00225 versus 0.19664). This bounds the priority of this specific
+normalization treatment, not every possible optimizer or late-training change.
+No normalization training, seed sweep, fine-tune, export or submission follows.
+
+Raw evidence: [early report](runs/r8_normalizer/early_v1.json),
+[final report](runs/r8_normalizer/final_v1.json), their companion checksummed
+`.vectors.npz` files, and [decision receipt](runs/r8_normalizer/gate_result.json).
+Whole-batch bootstrap ranges remain conditional on these eight batches.
+
+### B-only robustness of existing candidates
+
+Fresh FP32 predictions used the unchanged checkpoints, with TF32 disabled. B has
+937 sequences; removing observed recording-chain links to A leaves 826. No new
+model was fitted for this comparison.
+
+| Existing checkpoint | Masked B | All-row B | Masked unlinked B | All-row unlinked B |
+|---|---:|---:|---:|---:|
+| ENS6 base | 0.682362 | 0.520694 | 0.687346 | 0.526669 |
+| Matched A-fine-tuned control | 0.683760 | 0.525395 | 0.688821 | 0.531306 |
+| Train-label stage, then A fine-tune | 0.684038 | 0.526780 | 0.689082 | 0.532686 |
+
+Candidate minus matched control is +0.000278 masked B and +0.001385 all-row B;
+after removing known A links the differences are +0.000260 and +0.001380. The
+candidate's existing local gain survives these checks. B has been used repeatedly,
+so these results are not a fresh holdout, proof of public transfer, or a replacement
+for the previously fixed public submission gate. Exact checkpoint hashes, recipes,
+per-target scores and chain provenance are in
+[the evaluation receipt](runs/r8_normalizer/b_robustness.json).
+
+## Verification
+
+At source commit `020a8e3009fb9f14465c32fd296d50024a3d0704`, the full suite passed:
+**643 tests in 186.22 seconds**, with the two existing NumPy/PyTorch and LightGBM
+warnings. Source files were unchanged during the run; subsequent edits are this
+result documentation. Focused core tests included actual CUDA, state restoration
+on failure, direct-gradient reconstruction and invalid input rejection. CLI tests
+covered the fitting/holdout boundary, exact job order, one shared scale, whole-batch
+resampling, failure evidence and the default CUDA memory cap. Ruff passed for the
+new diagnostic, metric and focused tests. The trainer retains four pre-existing
+Ruff findings, unchanged by its logging-only edit.
+
+The largest new source file is 287 lines; the existing trainer is 805 lines. No
+changed handwritten source exceeds 1,000 lines. Logs and hashes are retained in
+[full-suite output](runs/r8_normalizer/full_suite.log) and
+[verification receipt](runs/r8_normalizer/verification.json).

@@ -30,7 +30,7 @@ independently found no measured route of that size (summaries in NOTES.md).
 |---|---|---|---|---|
 | Merge with a complementary team | Open; lead's decision; deadline **2026-11-01 23:59 UTC** | Blend algebra: at equal quality +0.003 needs weighted prediction correlation <= 0.982, +0.010 needs <= 0.941; ours correlate 0.995-0.999. Rules forbid private sharing before a merge and make joins final | The only route with a plausible +0.005-0.010 | Decide by 2026-10-31 on public scores and general approach only; after joining, measure correlation on a shared validation and keep each member's best single if the blend does not help; combined fit ~40 scorer min |
 | New causal direction/innovation information (quiet rows, class 3) | Open; no candidate | Sol r4: direction carries 94-98% of the lookahead gap; book-state memory and event-anchored lead features within +-0.0005 | Large if found; low probability | Only with a new representation idea, screened as a residual head on frozen ENS6 first |
-| Refreshed teacher ENS6R -> GRU128 | **Closed, negative** (2026-10-29) | Teacher +0.0008 B, but students +0.00007 base / -0.00005 after the fine-tune (three paired seeds) | 0 | None; the GRU128 cannot hold the GRU256 members' function |
+| Refreshed teacher ENS6R -> GRU128 | **Fixed recipe closed, negative** (2026-10-29) | Teacher +0.0008 B, but students +0.00007 base / -0.00005 after the fine-tune (three paired seeds) | No demonstrated gain | Do not repeat the recipe; a fitting-only residual decomposition can test what failed to transfer, without asserting a universal capacity limit |
 | Train-label stage (`gru128_ens6_trlab_ftall`) | Packed; public probe 2026-10-29 | Train holdout +0.0008 | about +0.0002 | Scheduled submission |
 | Wider, more diverse privileged-teacher portfolio | Downgraded | ENS6 was already Caruana-selected from 25 small students; the ENS6R student kept ~10% of its capacity-driven teacher gain | small | Only with new members a GRU128 can copy (new objectives or information, not width); each must add >= 0.0005 A-selected teacher B |
 | One-layer GRU256 / 128, GRU224 / 96, GRU96 pair | **Closed, negative** (2026-10-29) | All fit the budget; after the matched valid-A fine-tune -0.0003 to -0.0015 B vs GRU128, pair -0.0007; one layer of 256 loses the width gain on LA16ENS | 0 | None |
@@ -385,6 +385,14 @@ not a submission and does not establish a causal Bayes limit.
    This rejects the screening decision, not all possible gradient-horizon improvements. Evidence:
    [state replay](RESEARCH_20261029_STATE.md) and
    [gradient screen](RESEARCH_20261029_GRADIENT.md).
+5. **Chunk loss normalization: screen rejected (2026-10-29).** A full fitting-population
+   denominator changes the early checkpoint's signed input/GRU gradients by only 0.64-0.83%
+   after removing one shared scale, below the predeclared 5% threshold. Both half-cohort
+   checks also fail. All 320 early/final chunk controls pass; final-weight effects cannot
+   rescue failed early eligibility. No normalization training advances. Separately, the
+   new B-only all-row reporting confirms the existing train-label candidate's local gain
+   after excluding known A-linked sequences. Neither result establishes public transfer.
+   Evidence: [normalization screen and B evaluation](RESEARCH_20261029_NORMALIZER.md).
 
 Do not repeat generic mixup, an event-prediction auxiliary, a wider GRU, a class-only fine-tune,
 new marginal histogram bins, or static sequence-summary calibration without a genuinely different
