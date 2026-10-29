@@ -1,7 +1,14 @@
-"""Compare fixed A-fine-tuned checkpoints on B, unlinked B, and train holdout.
+"""Compare fixed checkpoints on the opposite valid half and the train holdout.
 
 Uses FP32 inference with TF32 disabled and the existing clipped weighted-Pearson
-moments. No weights or thresholds are selected by this evaluator.
+moments. --half defaults to B; no weights or thresholds are selected here.
+
+--save-moments writes a sibling NPZ. Schema v1 uses evaluated_ids,
+evaluated_chain_ids, opposite_ids, opposite_chain_ids, unlinked_mask, holdout_ids,
+and holdout_chain_ids. Valid IDs and train holdout IDs are split-local. Each run
+adds run000_masked, run000_all_rows and run000_holdout_p3 (then run001, etc., in
+CLI order). JSON moments_artifact.runs maps run names to those keys. Moment arrays
+have shape (sequences, 6, 2), ordered [w, wy, wp, wyy, wpp, wyp] and [t0, t1].
 """
 import argparse
 import hashlib
@@ -47,8 +54,14 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def checked_lineage(path, repository):
+def check_half(half):
+    if half not in ("A", "B"):
+        raise ValueError("evaluated half must be A or B")
+
+
+def checked_lineage(path, repository, half="B"):
     """Inspect initializer metadata; current hashes cannot prove historical bytes."""
+    check_half(half)
     path, repository = path.resolve(), repository.resolve()
     seen, lineage = set(), []
     while True:
@@ -57,8 +70,10 @@ def checked_lineage(path, repository):
         seen.add(path)
         meta = json.loads(path.with_name("meta.json").read_text())
         args = meta["args"]
-        if args.get("train_on_valid") not in ("", "A"):
-            raise ValueError(f"{path} trained on B; cannot evaluate as a held-out candidate")
+        trained = args.get("train_on_valid")
+        if trained not in ("", "A" if half == "B" else "B"):
+            reason = f"trained on {half}" if trained in (half, "all") else "lacks explicit valid-half provenance"
+            raise ValueError(f"{path} {reason}; cannot evaluate as a held-out candidate on {half}")
         if args.get("holdout") != 400:
             raise ValueError(f"{path} does not use the fixed 400-sequence train holdout")
         if "init" not in args or not isinstance(args["init"], str):
@@ -72,9 +87,9 @@ def checked_lineage(path, repository):
         path = (repository / args["init"]).resolve()
 
 
-def load_run(name, device):
+def load_run(name, device, half="B"):
     path = RUNS / name / "last.pt"
-    lineage = checked_lineage(path, RUNS.resolve().parent)
+    lineage = checked_lineage(path, RUNS.resolve().parent, half)
     meta = json.loads(path.with_name("meta.json").read_text())
     ck = torch.load(path, map_location="cpu", weights_only=True)
     model = SeqModel(ModelConfig.from_json(ck["config"]))
@@ -83,70 +98,157 @@ def load_run(name, device):
                                     "meta": meta, "initializer_lineage": lineage}
 
 
-def evaluate_run(name, valid, train, indices, unlinked, holdout, p3, device):
-    model, report = load_run(name, device)
+def evaluate_run(name, valid, train, indices, unlinked, holdout, p3, device, half="B", save_moments=False):
+    """Return masked moments by default, or all three moment arrays when requested."""
+    model, report = load_run(name, device, half)
     pred, labels, mask = predict_split(model, valid, indices, device, batch=64)
     pred, labels, mask = pred[:, WARMUP:], labels[:, WARMUP:], mask[:, WARMUP:]
     masked = moments(pred, labels, mask)
     all_rows = moments(pred, labels, np.ones(mask.shape, dtype=bool))
-    report["B"] = {"masked": summary(masked), "all_rows": summary(all_rows)}
-    report["B_unlinked"] = {"masked": summary(masked[unlinked]),
-                            "all_rows": summary(all_rows[unlinked])}
-    del pred, labels, mask, all_rows
+    report[half] = {"masked": summary(masked), "all_rows": summary(all_rows)}
+    report[f"{half}_unlinked"] = {"masked": summary(masked[unlinked]),
+                                  "all_rows": summary(all_rows[unlinked])}
+    del pred, labels, mask
     pred, labels, _ = predict_split(model, train, holdout, device, batch=64)
-    report["train_holdout_p3"] = summary(moments(pred[:, WARMUP:], labels[:, WARMUP:], p3[:, WARMUP:]))
-    return report, masked
+    holdout_moments = moments(pred[:, WARMUP:], labels[:, WARMUP:], p3[:, WARMUP:])
+    report["train_holdout_p3"] = summary(holdout_moments)
+    return report, ({"masked": masked, "all_rows": all_rows, "holdout_p3": holdout_moments}
+                    if save_moments else masked)
+
+
+def select_cohorts(chains, n_train, n_valid, half="B"):
+    """Exclude evaluated sequences whose known chains also occur in the opposite half."""
+    check_half(half)
+    chains, b = np.asarray(chains), np.asarray(VALID_B)
+    if (chains.shape != (n_train + n_valid,) or chains.dtype.kind not in "iu" or (chains < 0).any()
+            or n_train <= 400 or n_valid < 2):
+        raise ValueError("complete nonnegative integer chain metadata and a fitting pool are required")
+    if (b.ndim != 1 or b.dtype.kind not in "iu" or not 0 < len(b) < n_valid
+            or len(np.unique(b)) != len(b) or (b < 0).any() or (b >= n_valid).any()):
+        raise ValueError("invalid fixed valid-half indices")
+    b = np.sort(b).astype(np.int64)
+    a = np.setdiff1d(np.arange(n_valid), b)
+    indices, opposite = (a, b) if half == "A" else (b, a)
+    valid_chains = chains[n_train:]
+    unlinked = ~np.isin(valid_chains[indices], valid_chains[opposite])
+    if not unlinked.any():
+        raise ValueError(f"no {half} sequences remain after opposite-half chain exclusions")
+    _, holdout = holdout_split(n_train, 400, seed=0)
+    holdout = np.sort(holdout)
+    return {"evaluated_ids": indices, "evaluated_chain_ids": valid_chains[indices],
+            "opposite_ids": opposite, "opposite_chain_ids": valid_chains[opposite],
+            "unlinked_mask": unlinked, "holdout_ids": holdout, "holdout_chain_ids": chains[holdout]}
+
+
+def validate_outputs(path, save_moments=False):
+    path = Path(path)
+    targets = (path, path.with_suffix(".npz")) if save_moments else (path,)
+    if len(set(targets)) != len(targets):
+        raise ValueError("JSON output and moment archive must use distinct paths")
+    for target in targets:
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(f"refusing to overwrite {target}")
+
+
+def array_hash(value):
+    value = np.ascontiguousarray(value)
+    header = json.dumps([list(value.shape), value.dtype.str], separators=(",", ":")).encode() + b"\n"
+    return hashlib.sha256(header + value.tobytes()).hexdigest()
+
+
+def write_report(path, report, arrays=None):
+    """Reserve outputs exclusively and remove only files created by a failed write."""
+    path = Path(path)
+    validate_outputs(path, arrays is not None)
+    report = dict(report)
+    if arrays is not None:
+        if any(value.dtype.kind not in "fiub" or not np.isfinite(value).all() for value in arrays.values()):
+            raise ValueError("moment artifacts require finite numeric arrays")
+        report["moments_artifact"] = {**report["moments_artifact"], "schema_version": 1,
+            "path": str(path.with_suffix(".npz")), "moment_axis": ["w", "wy", "wp", "wyy", "wpp", "wyp"],
+            "target_axis": ["t0", "t1"], "id_spaces": {"evaluated_ids": "valid", "opposite_ids": "valid", "holdout_ids": "train"},
+            "hash_encoding": "SHA256(JSON([shape,dtype.str],compact)+newline+C-order bytes)",
+            "arrays": {key: {"shape": list(value.shape), "dtype": str(value.dtype), "sha256": array_hash(value)}
+                       for key, value in arrays.items()}}
+    json.dumps(report, allow_nan=False)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    created, handles = [], []
+    try:
+        stream = path.open("x")
+        created.append(path)
+        handles.append(stream)
+        if arrays is not None:
+            archive = path.with_suffix(".npz")
+            binary = archive.open("xb")
+            created.append(archive)
+            handles.append(binary)
+            np.savez(binary, **arrays)
+            binary.close()
+            report["moments_artifact"]["sha256"] = sha256(archive)
+        stream.write(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    except BaseException:
+        for handle in handles:
+            handle.close()
+        for target in created:
+            target.unlink()
+        raise
+    finally:
+        for handle in handles:
+            handle.close()
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--half", choices=("A", "B"), default="B")
+    ap.add_argument("--save-moments", action="store_true")
     args = ap.parse_args()
-    if len(args.runs) < 2 or len(set(args.runs)) != len(args.runs) or args.out.exists():
+    if len(args.runs) < 2 or len(set(args.runs)) != len(args.runs):
         ap.error("supply distinct reference/candidate runs and a new output path")
+    try:
+        validate_outputs(args.out, args.save_moments)
+    except (ValueError, FileExistsError) as error:
+        ap.error(str(error))
     torch.set_num_threads(2)
     torch.cuda.set_per_process_memory_fraction(.3, 0)
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
     device = torch.device("cuda:0")
     valid, train = Split("valid"), Split("train", "P3")
-    indices = np.sort(VALID_B)
     chain_path = RUNS / "probes/chain_ids_m2.npy"
-    chains = np.load(chain_path)[-valid.n:]
-    a = np.setdiff1d(np.arange(valid.n), indices)
-    unlinked = ~np.isin(chains[indices], chains[a])
-    if not unlinked.any():
-        raise ValueError("no B sequences remain after known A-chain exclusions")
-    _, holdout = holdout_split(train.n, 400, seed=0)
-    holdout = np.sort(holdout)
+    cohorts = select_cohorts(np.load(chain_path, allow_pickle=False), train.n, valid.n, args.half)
+    indices, unlinked, holdout = (cohorts[key] for key in ("evaluated_ids", "unlinked_mask", "holdout_ids"))
     p3 = np.asarray(train.Pa.mm[holdout], np.float32)
-    report = {"git": git_sha(), "precision": "FP32, TF32 disabled", "n_B": len(indices),
+    report = {"git": git_sha(), "precision": "FP32, TF32 disabled", "half": args.half, f"n_{args.half}": len(indices),
               "source_sha256": {str(path): sha256(path) for path in
                                 sorted(Path("connectome").glob("*.py"))
                                 + [Path(__file__), Path("scripts/layer_probe.py")]},
-              "n_unlinked_B": int(unlinked.sum()), "n_holdout": len(holdout),
+              f"n_unlinked_{args.half}": int(unlinked.sum()), "n_holdout": len(holdout),
               "chain_sha256": sha256(chain_path), "models": {}, "comparisons": [],
-              "limitations": ["B is repeatedly reused, not a fresh confirmation set.",
+              "limitations": [f"{args.half} has prior research exposure, not a fresh independent test set.",
                               "Known chain exclusions do not remove every dependence.",
                               "P3-weighted train holdout is a proxy, not the official mask.",
                               "Initializer metadata is checked; historical init hashes were not recorded.",
                               "Current ancestor hashes do not prove historical bytes or teacher data lineage."]}
-    masked = {}
-    for name in args.runs:
-        report["models"][name], masked[name] = evaluate_run(
-            name, valid, train, indices, unlinked, holdout, p3, device)
+    masked, saved, run_keys = {}, dict(cohorts), {}
+    for i, name in enumerate(args.runs):
+        report["models"][name], values = evaluate_run(
+            name, valid, train, indices, unlinked, holdout, p3, device, args.half, args.save_moments)
+        masked[name] = values["masked"] if args.save_moments else values
+        if args.save_moments:
+            run_keys[name] = {kind: f"run{i:03d}_{kind}" for kind in values}
+            saved.update({run_keys[name][kind]: value for kind, value in values.items()})
         print(json.dumps({"run": name, **{k: report["models"][name][k]
-                                         for k in ("B", "B_unlinked", "train_holdout_p3")}}), flush=True)
+                                         for k in (args.half, f"{args.half}_unlinked", "train_holdout_p3")}}), flush=True)
     for reference, candidate in itertools.combinations(args.runs, 2):
         delta = summary(masked[candidate])["wp"] - summary(masked[reference])["wp"]
         report["comparisons"].append({"reference": reference, "candidate": candidate,
-                                      "masked_B_gain": delta,
-                                      "ci95_chain": bootstrap(masked[reference], masked[candidate], chains[indices])})
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("x") as stream:
-        json.dump(report, stream, indent=2, allow_nan=False)
-        stream.write("\n")
+                                      f"masked_{args.half}_gain": delta,
+                                      "ci95_chain": bootstrap(masked[reference], masked[candidate], cohorts["evaluated_chain_ids"])})
+    if args.save_moments:
+        report["moments_artifact"] = {"runs": run_keys}
+    write_report(args.out, report, saved if args.save_moments else None)
     print(json.dumps({"comparisons": report["comparisons"]}), flush=True)
 
 
