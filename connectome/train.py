@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from connectome.boundary_norm import validate_boundary_training
 from connectome.causal_scale import load_scale_warmstart
 from connectome.conditioning import InputConditioner, fit_input_whitening
 from connectome.data import (
@@ -272,6 +273,8 @@ def main():
     ap.add_argument("--interaction-rank", type=int, default=0, help="positive width required by --input-interaction")
     ap.add_argument("--causal-scale", choices=("", "normalized", "unscaled"), default="",
                     help="fixed causal scale branch or its unscaled control; not yet exportable")
+    ap.add_argument("--boundary-norm", choices=("", "affine", "layer"), default="",
+                    help="fixed ordinary GRU128 input-boundary affine or channel normalization")
     ap.add_argument("--book-encoder", action="store_true", help="depth-convolutional book encoder (teacher-only export)")
     ap.add_argument("--hist-bins", type=int, default=0, help="bins per target in an HL-Gauss head")
     ap.add_argument("--hist-readout", action="store_true", help="predict histogram expectation instead of the point head")
@@ -353,6 +356,10 @@ def main():
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
     args = ap.parse_args()
+    try:
+        validate_boundary_training(args)
+    except ValueError as e:
+        ap.error(str(e))
     if args.cohort_plan and (args.train_on_valid or args.max_train or args.bag_frac or args.folds or args.no_train_data):
         ap.error("--cohort-plan cannot combine with --train-on-valid, --max-train, --bag-frac, --folds or --no-train-data")
     if args.causal_scale and (args.amp != "none" or args.input_whiten or args.event_aux or args.feat_kd_dim):
@@ -460,6 +467,7 @@ def main():
                                  ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
                                  ("input_interaction", args.input_interaction), ("interaction_rank", args.interaction_rank),
                                  ("causal_scale", args.causal_scale),
+                                 ("boundary_norm", args.boundary_norm),
                                  ("event_rnn", args.event_rnn), ("instrument_memory", args.instrument_memory),
                                  ("instrument_clock", args.instrument_clock if args.instrument_memory else ""),
                                  ("fe_xs", args.fe_xs), ("fe_vol", args.fe_vol),

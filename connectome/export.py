@@ -66,6 +66,12 @@ def _validate(cfg, state):
         raise ValueError("feat_std must be nonzero")
     if np.any((state["ema_alphas"] < 0) | (state["ema_alphas"] >= 1)):
         raise ValueError("EMA alpha must be in [0, 1), as required by ema_scan")
+    if cfg.extra.get("boundary_norm"):
+        for index in range(cfg.layers):
+            for name in ("weight", "bias"):
+                key = f"boundary_norms.{index}.{name}"
+                if key not in state or state[key].shape != (cfg.hidden,):
+                    raise ValueError(f"invalid boundary normalization parameter: {key}")
 
 
 def _fold_normalisation(weight, bias, mean, std):
@@ -158,17 +164,14 @@ def _add_model(model, ensemble_weight, config, arrays):
         prefix = f"rnns.{layer_index}"
         wi, bi = linear(state[f"{prefix}.weight_ih_l0"], state[f"{prefix}.bias_ih_l0"])
         wh, bh = linear(state[f"{prefix}.weight_hh_l0"], state[f"{prefix}.bias_hh_l0"])
-        config["layers"].append(
-            [
-                wi,
-                bi,
-                wh,
-                bh,
-                width,
-                cfg.hidden,
-                int(cfg.residual and width == cfg.hidden),
-            ]
-        )
+        layer = [wi, bi, wh, bh, width, cfg.hidden, int(cfg.residual and width == cfg.hidden)]
+        mode = cfg.extra.get("boundary_norm", "")
+        if mode:
+            config["boundary_norm_version"] = 1
+            prefix = f"boundary_norms.{layer_index}"
+            layer.extend([1 if mode == "affine" else 2,
+                          vector(state[f"{prefix}.weight"]), vector(state[f"{prefix}.bias"])])
+        config["layers"].append(layer)
         width = cfg.hidden
     head = "head1" if cfg.head_hidden else "head"
     desc[engine.HW], desc[engine.HB] = linear(

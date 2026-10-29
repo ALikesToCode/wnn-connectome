@@ -61,6 +61,7 @@ except ImportError:
     FOLD,
 ) = range(18)
 WI, BI, WH, BH, WIDTH, HIDDEN, RESIDUAL = range(7)
+NORM, NORM_WEIGHT, NORM_BIAS = range(7, 10)
 ALPHA_COUNT, HEAD_WIDTH = 18, 19
 
 
@@ -190,6 +191,24 @@ def _activate(x, kind):
 
 
 @_jit
+def _normalize_boundary(u, kind, weight, bias):
+    """Transform work storage only; the persistent recurrent state is separate."""
+    mean, inverse = np.float32(0), np.float32(1)
+    if kind == 2:
+        total = 0.0
+        for j in range(u.size):
+            total += np.float64(u[j])
+        mean = np.float32(total / u.size)
+        variance = 0.0
+        for j in range(u.size):
+            centered = np.float64(u[j]) - np.float64(mean)
+            variance += centered * centered
+        inverse = np.float32(1.0 / np.sqrt(variance / u.size + 1e-5))
+    for j in range(u.size):
+        u[j] = ((u[j] - mean) * inverse) * weight[j] + bias[j]
+
+
+@_jit
 def _step(
     x,
     reset,
@@ -261,6 +280,10 @@ def _step(
             gh = work[4, :gates]
             old_h = hidden[index, :size]
             u = work[current, :width]
+            if layer[NORM]:
+                gamma = parameters[layer[NORM_WEIGHT] : layer[NORM_WEIGHT] + width]
+                beta = parameters[layer[NORM_BIAS] : layer[NORM_BIAS] + width]
+                _normalize_boundary(u, layer[NORM], gamma, beta)
             if layer[WH] < 0:
                 joined = work[6, : width + size]
                 joined[:width], joined[width:] = u, old_h
@@ -405,8 +428,44 @@ def _readout(x, p, xmean, xstd, signs, fmean, fstd, coef, phi, out):
 _readout_jit = _jit(_readout)
 
 
+def _validate_boundary_layers(config, vectors):
+    """Accept legacy rows or the explicitly versioned per-GRU-input extension."""
+    version = config.get("boundary_norm_version")
+    if version is not None and (type(version) is not int or version != 1):
+        raise ValueError("unsupported boundary normalization format")
+    if version is None and any(model.get("extra", {}).get("boundary_norm")
+                               for model in config.get("models", [])):
+        raise ValueError("boundary normalization format version is missing")
+    for original in config["layers"]:
+        if len(original) == 7:
+            continue
+        if (version != 1 or len(original) != 10 or type(original[NORM]) is not int
+                or original[NORM] not in (1, 2)):
+            raise ValueError("invalid boundary normalization layer metadata")
+        width = original[WIDTH]
+        for field in (NORM_WEIGHT, NORM_BIAS):
+            index = original[field]
+            if (type(index) is not int or not 0 <= index < len(vectors)
+                    or vectors[index].shape != (width,) or vectors[index].dtype != np.float32
+                    or not np.isfinite(vectors[index]).all()):
+                raise ValueError("invalid boundary normalization parameter vector")
+    if version == 1:
+        if len(config.get("models", [])) != len(config["members"]):
+            raise ValueError("boundary normalization requires model descriptors")
+        for member, model in zip(config["members"], config["models"]):
+            mode = model.get("extra", {}).get("boundary_norm", "")
+            if mode not in ("", "affine", "layer"):
+                raise ValueError("unsupported boundary normalization mode")
+            kind = {"": 0, "affine": 1, "layer": 2}[mode]
+            for index in range(member[START], member[START] + member[LAYERS]):
+                row = config["layers"][index]
+                if (row[NORM] if len(row) == 10 else 0) != kind:
+                    raise ValueError("boundary normalization descriptor differs from layer metadata")
+
+
 def _buffers(config, matrices, vectors, scales):
     """Flatten legacy/export arrays once; the row call unboxes four arrays."""
+    _validate_boundary_layers(config, vectors)
     count, nlayer = len(config["members"]), len(config["layers"])
     matrix_start = 1 + count + nlayer
     metadata = np.zeros((matrix_start + len(matrices), 20), dtype=np.int64)
@@ -430,8 +489,10 @@ def _buffers(config, matrices, vectors, scales):
                 desc[field] = offsets[desc[field]]
     for index, original in enumerate(config["layers"]):
         layer = metadata[count + 1 + index]
-        layer[:7] = original
+        layer[:len(original)] = original
         layer[BI], layer[BH] = offsets[layer[BI]], offsets[layer[BH]]
+        if layer[NORM]:
+            layer[NORM_WEIGHT], layer[NORM_BIAS] = offsets[layer[NORM_WEIGHT]], offsets[layer[NORM_BIAS]]
     start, scale_start = 0, int(offsets[-1])
     for index, (w, scale) in enumerate(zip(matrices, scales)):
         no, ni = w.shape if config.get("weight_layout") == "out_in" else w.shape[::-1]

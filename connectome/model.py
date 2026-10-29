@@ -22,6 +22,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from connectome.book import BookEncoder
+from connectome.boundary_norm import BoundaryNorm, validate_boundary_norm
 from connectome.causal_scale import CausalScale, validate_causal_scale
 from connectome.input_interaction import InputInteraction, validate_input_interaction
 from connectome.lattice import SUPPORT as LATTICE_SUPPORT
@@ -56,6 +57,7 @@ class ModelConfig:
     extra: dict = field(default_factory=dict)
 
     def __post_init__(self):
+        validate_boundary_norm(self)
         validate_causal_scale(self)
         validate_min_gru_tau(self.rnn, self.extra.get("min_gru_tau_max", 0))
         validate_input_interaction(self.extra.get("input_interaction", ""),
@@ -113,6 +115,7 @@ def act(name: str, x: torch.Tensor) -> torch.Tensor:
 class SeqModel(nn.Module):
     def __init__(self, cfg: ModelConfig):
         super().__init__()
+        validate_boundary_norm(cfg)
         self.cfg = cfg
         nf = cfg.n_feat
         self.register_buffer("feat_mean", torch.zeros(nf))
@@ -195,6 +198,9 @@ class SeqModel(nn.Module):
         if cfg.extra.get("causal_scale"):
             with torch.random.fork_rng(devices=[]):
                 self.causal_scale = CausalScale(cfg.extra["causal_scale"], XS_GROUPS)
+        if cfg.extra.get("boundary_norm"):
+            self.boundary_norms = nn.ModuleList([
+                BoundaryNorm(width, cfg.extra["boundary_norm"]) for width in (cfg.d_in, cfg.hidden)])
 
     # ---- causal feature transform -------------------------------------------------
     def init_feat_state(self, x0: torch.Tensor):
@@ -321,7 +327,9 @@ class SeqModel(nn.Module):
                 u = act(self.cfg.in_act, self.inp2(u))
         new_hs = []
         first = None
-        for rnn, h in zip(self.rnns, hs):
+        for layer, (rnn, h) in enumerate(zip(self.rnns, hs)):
+            if hasattr(self, "boundary_norms"):
+                u = self.boundary_norms[layer](u)
             if drop:
                 u = F.dropout(u, drop, True)
             out, h = rnn(u, h)
