@@ -1302,7 +1302,7 @@ faster kernels, low rank and int8/BF16 engines have nothing to deploy.
   rather than assuming the latter must win; seed soups of fine-tunes from one base cost nothing at inference
   (tools/soup.py). See RESEARCH.md for the extended source list and untried directions.
 
-## Submission plan, 2026-10-30 UTC (full-budget pair rejected locally)
+## Submission plan, 2026-10-30 UTC (pair and attention rejected locally)
 
 At 00:31 UTC, the page confirms **0/5 today**, 23 total, zero active, rank
 **86/5584**, best **0.66442**. All 23 prior scores and durations are unchanged.
@@ -1341,6 +1341,21 @@ durations still match the public table and the previous check. Rank 86/5584,
 best 0.66442, **0/5 today**, **zero active**. No new result or changed decision;
 the latest upload queue is empty, so nothing was submitted. Receipt:
 `runs/submission_checks/20261030_0140_scheduled_check.json`.
+
+Experiment outcome, 2026-10-30 05:17 UTC: the fixed joint recurrent-attention
+screen completed all three seed-0 fits and one held-out evaluation. P3 research
+holdout scores: attention **0.674985**, current-state branch **0.675364**,
+ordinary GRU **0.674501**. Attention gains of -0.000379 and +0.000484 both miss
+the required +0.000500; target 1 declines against both controls. The
+teacher-unlinked gain versus current-state is -0.000843 and also fails.
+Independent reconstruction confirms the decision; the ordinary checkpoint
+exactly reproduces the previous control. Runtime passes at 33m21.5s projected,
+36m41.7s stressed, but accuracy fails. Park this fixed design, with no
+confirmation seeds, reserved-cohort or B evaluation, control promotion or
+upload. **Upload queue remains empty.** No public score changed in this
+experiment, and the site was not rechecked. Protocol and complete results:
+`RESEARCH_20261030_LOCAL_ATTENTION.md`,
+`RESEARCH_20261030_LOCAL_ATTENTION_RESULTS.md`.
 
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 
