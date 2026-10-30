@@ -98,20 +98,27 @@ searched. Inner-selection MSE uses each selection-training fit's target scale,
 so its pooled criterion is the sum of fold-standardized held-row losses. Outer
 MSE uses the one final readout-fitting scale per endpoint, shared across all arms
 and both cohorts. The budget is 48 scalar base fits and 48 scalar correction fits.
-Aligned construction removes affine dependence on the frozen prediction, not
-all dependence on S. Equal parameter counts do not imply equal effective capacity.
+The calibrated label residual is weighted-orthogonal to the frozen prediction;
+its projection onto unresidualized jumps need not remain orthogonal. There is no
+claim of removing dependence on the prediction or on all of S from the projected
+endpoint. Equal parameter counts do not imply equal effective capacity.
 
-F is jointly deranged within sequence, using the existing derangement function.
-Training uses seed 20261031; evaluation uses seed 20261032 and deranges full
-sequences before applying any evaluation mask. It is a noncausal negative control,
-not a deployable predictor. All allowed folds keep complete sequences and chains.
+F is jointly deranged within each complete sequence before any sampling or
+censoring, using the existing derangement function. Training uses seed 20261031;
+inner selection and outer evaluation use seed 20261032. Retain both sampled
+placebo arrays during extraction, so inner selection uses the same full-sequence
+donor population as outer evaluation. It is a noncausal negative control, not a
+deployable predictor. All allowed folds keep complete sequences and chains.
 
 ## Evaluation, family control and advancement
 
 Save the complete fit and selected shrinkages before either outer evaluation.
 Evaluate every observed post-warmup row on B and the nonreserved train holdout.
 Primary stratum is quiet class 3. Also report all rows, true scored-mask rows,
-each class and the existing event-distance strata, with observed/censored counts.
+each class and the existing event-distance strata. Save eligible, observed and
+censored counts for all rows, quiet class 3, scored rows and each class. Censored
+rows have no assignable finite event-distance bucket; account for them separately
+rather than pretending their future distance is observed.
 
 Pool loss sums and counts by complete known chain. Use 10,000 shared paired
 whole-chain bootstrap draws, seed 20261031. An endpoint qualifies only if, in
@@ -120,7 +127,11 @@ permuted correction on the primary stratum, with positive point gains and lower
 bounds above zero. Use lower quantile 0.00625 (=0.05/8) and upper quantile 0.99375:
 Bonferroni over four endpoints times two cohorts. The three required comparisons
 within a family are intersection-union requirements; these are not claimed to be
-24 simultaneous confidence intervals. Any empty/degenerate population fails.
+24 simultaneous confidence intervals. Empty populations, fewer than two
+contributing chains, constant primary targets, and numerically constant paired
+bootstrap differences fail closed for the affected endpoint/comparison. Define
+numerically constant as a draw range no greater than 64 float64 epsilons times
+`1 + abs(point_gain)`. Save primary target minima/maxima to check this directly.
 All-row losses must be no worse than both base and state correction in both
 cohorts. Record each condition, including negative and zero-shrinkage outcomes.
 
