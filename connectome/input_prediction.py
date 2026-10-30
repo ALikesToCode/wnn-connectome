@@ -145,7 +145,8 @@ def normalized_mse_metrics(prediction, targets, scale, fit_mean):
 
 
 class InputPredictionHead(nn.Module):
-    """External linear head; attachment freezes only the production output layers."""
+    """External linear head; staged attachment freezes only the production output layers, joint attachment
+    (freeze_output=False) leaves them training on the main loss."""
 
     def __init__(self, hidden, channels=112, horizons=HORIZONS):
         super().__init__()
@@ -157,7 +158,7 @@ class InputPredictionHead(nn.Module):
         self._handle = None
         self._frozen = []
 
-    def attach(self, model):
+    def attach(self, model, freeze_output=True):
         if self._handle is not None:
             raise ValueError("auxiliary head is already attached")
         if not hasattr(model, "rnns") or not len(model.rnns):
@@ -176,6 +177,8 @@ class InputPredictionHead(nn.Module):
 
         self.clear()
         self._handle = model.rnns[-1].register_forward_hook(capture)
+        if not freeze_output:
+            return self
         self._frozen = [(parameter, parameter.requires_grad) for layer in layers for parameter in layer.parameters()]
         for parameter, _ in self._frozen:
             parameter.requires_grad_(False)

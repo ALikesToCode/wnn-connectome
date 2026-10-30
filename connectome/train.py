@@ -31,6 +31,15 @@ from connectome.data import (
 from connectome.event_aux import EventAux, event_labels, fit_event_axes
 from connectome.feature_kd import fit_feature_kd
 from connectome.input_interaction import validate_input_interaction
+from connectome.input_prediction import (
+    HORIZONS,
+    InnovationStats,
+    InputPredictionHead,
+    eligible_bounds,
+    innovation_targets,
+    normalized_mse,
+    validate_horizons,
+)
 from connectome.lattice import lattice_loss
 from connectome.metric import evaluate
 from connectome.min_gru import validate_min_gru_tau
@@ -197,6 +206,17 @@ def fit_feature_stats(model: SeqModel, split: Split, idx: np.ndarray, device):
     model.feat_std.copy_(var.clamp_min(0).sqrt().clamp_min(1e-4).float())
 
 
+@torch.no_grad()
+def fit_innovation_scale(model: SeqModel, split: Split, idx: np.ndarray, horizons, device):
+    """Per-task RMS of the future input-window changes on the feature-statistics sequences."""
+    stats = InnovationStats(112, horizons)
+    x = torch.from_numpy(split.batch(idx)[0]).to(device)
+    lo, hi = eligible_bounds(T, horizons, WARMUP)
+    for s in range(lo, hi, 2000):
+        stats.update(innovation_targets(x, s, min(s + 2000, hi), horizons))
+    return stats.finalize(model.feat_std[:112].detach().cpu())["scale"].float().to(device)
+
+
 def parse_distill_schedule(spec: str, epochs: int) -> list[str]:
     """'LA8:2,LA16:2,LA32:2' -> the cached teacher name for each epoch; the epochs must cover the run."""
     names = []
@@ -351,6 +371,10 @@ def main():
                     help="training-only next-price-event CE at 8/32/128 rows; first-batch gradient calibration")
     ap.add_argument("--event-aux-max", type=float, default=0.05,
                     help="upper clamp on the calibrated event-loss multiplier (aims at 20%% of the main gradient)")
+    ap.add_argument("--input-aux", type=float, default=0.0,
+                    help="weight of a training-only head on the top recurrent state that predicts future "
+                         "input-window changes, trained jointly with the main loss")
+    ap.add_argument("--input-aux-horizons", default=",".join(map(str, HORIZONS)))
     ap.add_argument("--seq-mixup", action="store_true",
                     help="30%% of train batches: same-lattice sequence mixup, Beta(0.2,0.2), original label weights")
     ap.add_argument("--distill", default="", help="teacher prediction file data/<split>/<name>.npy")
@@ -410,6 +434,13 @@ def main():
                              or not args.lattice_weight > 0 or not math.isfinite(args.lattice_weight)):
         ap.error("--lattice-aux needs a finite positive --lattice-weight, without microbatching, mixup, "
                  "density dropping or the histogram loss")
+    try:
+        args.input_aux_horizons = validate_horizons(int(h) for h in args.input_aux_horizons.split(","))
+    except ValueError as e:
+        ap.error(f"--input-aux-horizons: {e}")
+    if not (math.isfinite(args.input_aux) and args.input_aux >= 0) or (
+            args.input_aux and (args.micro_batch or args.rnn not in ("gru", "lstm") or args.head_hidden)):
+        ap.error("--input-aux needs a finite nonnegative weight, a GRU/LSTM with a linear head and no microbatches")
     if args.optimizer == "muon" and args.input_whiten:
         ap.error("--optimizer muon cannot combine with --input-whiten")
     if args.micro_batch < 0 or args.micro_batch > args.batch:
@@ -571,6 +602,11 @@ def main():
         np.save(out / "input_whitening.npy", basis)
     kd, kd_meta = None, {}
     event, event_meta = None, {}
+    inp_aux = None
+    if args.input_aux:
+        inp_scale = fit_innovation_scale(model, train, tr_idx[:48], args.input_aux_horizons, device)
+        inp_aux = InputPredictionHead(cfg.hidden, horizons=args.input_aux_horizons).to(device)
+        inp_lo, inp_hi = eligible_bounds(T, args.input_aux_horizons, WARMUP)
     if args.event_aux:
         axes, fit = fit_event_axes(train, tr_idx)
         with torch.random.fork_rng(devices=[]):
@@ -613,6 +649,8 @@ def main():
             raise ValueError("input whitening cannot freeze the input projection")
     if event is not None:
         trained += list(event.parameters())
+    if inp_aux is not None:
+        trained += list(inp_aux.parameters())
     opts = make_optimizers(model, trained, args)
     warm = max(1, int(total_steps * args.warmup_frac))
     scheds = [torch.optim.lr_scheduler.LambdaLR(
@@ -621,6 +659,8 @@ def main():
     ema_model = copy.deepcopy(model).eval() if args.weight_ema else None
     if kd is not None:
         kd.attach(model)   # after the EMA copy, which would otherwise copy the hook
+    if inp_aux is not None:
+        inp_aux.attach(model, freeze_output=False)
     if event is not None:
         event.attach(model)
     amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16}.get(args.amp)
@@ -804,12 +844,21 @@ def main():
                         event_loss = event.loss(labels[:, s + lo:s + args.chunk], lo)
                         loss = loss + event.weight * event_loss
                         run_event += event_loss.item()
+                    if inp_aux is not None:
+                        a, b = max(s + lo, inp_lo), min(s + xc.shape[1], inp_hi)
+                        if a < b:
+                            loss = loss + args.input_aux * normalized_mse(
+                                inp_aux.predict(a - s, b - s),
+                                innovation_targets(x, a, b, args.input_aux_horizons), inp_scale)
+                        inp_aux.clear()
                     loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), args.clip)
                 if kd is not None:
                     torch.nn.utils.clip_grad_norm_(kd.parameters(), args.clip)
                 if event is not None:
                     torch.nn.utils.clip_grad_norm_(event.parameters(), args.clip)
+                if inp_aux is not None:
+                    torch.nn.utils.clip_grad_norm_(inp_aux.parameters(), args.clip)
                 if conditioning is not None:
                     conditioning.prepare_gradient()
                 for o in opts:
