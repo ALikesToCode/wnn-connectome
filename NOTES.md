@@ -1387,6 +1387,13 @@ with ENS6 distillation, gives B 0.68187 / 0.68138 at weights 0.003 / 0.03 agains
 -0.0005. The gate fails and the cost grows with the weight. Close the future-input auxiliary family (Looking
 Ahead, JEPA, PathFM variants) for this student.
 
+Experiment outcome, 2026-10-30 (pre-registered, `RESEARCH_20261030_HYBRID.md`): a 7.0M-parameter causal
+hybrid of 2025-2026 LLM blocks (gated short convolutions, Gated DeltaNet, 256-row sliding-window attention,
+SwiGLU, sandwich norm; `--rnn hybrid`) trained on LA16ENS scores B 0.68217 / train holdout 0.66910, against
+GRU256 0.68328 / 0.67061 and GRU128 0.68167 / 0.67074. It fits the teacher better than GRU256 (train loss
+0.2528 vs 0.2613) and generalizes worse. Architecture does not raise the causal ceiling; stop architecture
+work.
+
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 
 Allocate one discretionary public probe before the UTC reset. This releases one

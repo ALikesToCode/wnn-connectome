@@ -46,6 +46,24 @@ scripts/holdout_eval.py (B with the true mask and the 400-sequence train holdout
 
 B 0.6825-0.6845, central 0.6835 (GRU256 level); the gate fails.
 
-## Results
+## Results (2026-10-30, runs/hybrid_pipe/holdout.jsonl)
 
-Pending.
+**Architecture does not raise the causal ceiling at this scale; stop architecture work.**
+
+| Run | Params | B | B vs GRU256 | Train holdout | Final train loss |
+|---|---|---|---|---|---|
+| hyb7m_la16ens_e6 | 7.03M | 0.68217 | -0.00111 | 0.66910 | 0.2528 |
+| gru256_la16ens_e6 | 0.83M | 0.68328 | | 0.67061 | 0.2613 |
+| gru128_la16ens_e6 | 0.23M | 0.68167 | -0.00161 | 0.67074 | |
+
+The hybrid lands between the two GRUs on B and below both on the train holdout. B by epoch: 0.67593,
+0.67850, 0.68004, 0.68179, 0.68243, 0.68217, tracking GRU256 within 0.0007 from epoch 1 and slipping in the
+last epoch while its training loss kept falling below GRU256's. It fits the teacher better and generalizes
+worse: the extra capacity goes to memorization, not to causal information the GRU misses. The gate's ruled-out
+band is +-0.001 around GRU256; the hybrid is 0.0011 below it, so the "raises the ceiling" and "one more seed"
+branches do not apply. B is slightly under the predicted 0.6825-0.6845.
+
+Together with the residual test (a causal GRU recovers almost none of the lookahead advantage over ENS6), this
+closes the architecture hypothesis: gated delta-rule memory, gated short convolutions and sliding-window
+attention at 31x the production parameters do not find causal signal the GRU lacks. No CPU-sized hybrid, no
+hybrid ensemble member, no Kronecker-delta or negative-eigenvalue follow-up.
