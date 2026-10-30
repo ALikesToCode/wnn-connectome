@@ -1375,6 +1375,12 @@ gap. The large hybrid run (`RESEARCH_20261030_HYBRID.md`) tests the same questio
 only untested cheap lead the paper agents agree on is a training-only joint future-input auxiliary,
 expected ~0.
 
+Experiment outcome, 2026-10-30 (pre-registered, `RESEARCH_20261030_MUON.md`): Muon (torch, RMS matched to
+AdamW) on the GRU128 student's hidden matrices, learning rates 1e-3 / 2e-3 / 4e-3, gives B 0.68200 /
+0.68268 / 0.68220 against AdamW 0.68236, train holdout +0.0006..+0.0010 in every arm. The holdout-chosen
+4e-3 arm is -0.00016 B; the gate fails. Muon learns faster early but ends at the same function. No SOAP or
+SoftServe follow-up.
+
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 
 Allocate one discretionary public probe before the UTC reset. This releases one

@@ -35,6 +35,20 @@ earns one seed replicate only.
 
 All three arms within -0.0010..+0.0007 B of the control, central -0.0002; the gate fails.
 
-## Results
+## Results (2026-10-30, runs/muon_pipe/holdout.jsonl)
 
-Pending.
+**Gate fails; no further optimizer work.**
+
+| Run | B | B vs control | Train holdout | Holdout vs control |
+|---|---|---|---|---|
+| gru128_ens6_e6 (AdamW control) | 0.68236 | | 0.67076 | |
+| muon1e3_gru128_ens6_e6 | 0.68200 | -0.00036 | 0.67139 | +0.00063 |
+| muon2e3_gru128_ens6_e6 | 0.68268 | +0.00032 | 0.67139 | +0.00063 |
+| muon4e3_gru128_ens6_e6 (chosen on holdout) | 0.68220 | -0.00016 | 0.67177 | +0.00101 |
+
+The holdout picks 4e-3, whose B is 0.00016 below the control, so the gate (B >= 0.68336) and the reduced
+replicate condition (+0.0005 on both measures) both fail. All arms are inside the predicted B range. Muon
+reaches a given score sooner (epoch-0 B 0.6802 for every learning rate vs 0.6784 for AdamW) and lifts the
+old-period train holdout by +0.0006..+0.0010 in all three arms, but by the last epoch B is level with AdamW.
+With the seed spread of 0.0007 on B, Muon converges to the same function as AdamW; optimization is not
+what limits the causal student.
