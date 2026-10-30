@@ -38,3 +38,43 @@ close hard-example weighting for this student.
 The mistakes are mostly the unforeseeable next i0 book change, so extra weight on them buys memorization.
 `hardw_s0`: B -0.0010..+0.0005 vs control, central -0.0003. `hard25_s0` (three quarters of the data dropped):
 B -0.0030..0, central -0.0012, holdout lower. Both fail the gate.
+
+## Result (2026-10-30): gate fails for both arms
+
+`runs/hard_pipe/`, `runs/probes/hard_weights.json`, `runs/probes/score_anatomy_hard.json`,
+`runs/probes/hard_eval.json`. The hardest quarter of blocks has a relative error of at least 1.19-1.40 times its
+class mean; the soft weights raise 34% of blocks. The control reproduces `event_control_s0` exactly.
+
+| Run | B | Train holdout | Class 0 | Class 1 | Class 2 | Class 3 | Class-3 tail sign error |
+|---|---|---|---|---|---|---|---|
+| `hardctl_s0` (P3, control) | 0.68322 | 0.67264 | 0.806 | 0.775 | 0.735 | 0.430 | 0.210 |
+| `hardw_s0` (soft hardness weights) | 0.68076 (-0.0025) | 0.66694 (-0.0057) | 0.804 | 0.773 | 0.730 | 0.426 | 0.210 |
+| `hard25_s0` (hardest 25% only) | 0.67605 (-0.0072) | 0.66103 (-0.0116) | 0.800 | 0.768 | 0.725 | 0.421 | 0.211 |
+
+Both arms fail all three criteria, and both land below their predicted ranges: the prediction underestimated
+the cost.
+
+**Where it helps and where it hurts** (`scripts/hard_eval.py`). Blocks are ranked within class by the fold
+students' error, the rule that chose the training weights (on B the mean of the four fold students is the
+reference; quartiles use labels, so this is a diagnostic). Contributions add up to the score.
+
+| Hardness quartile | B weight | Control corr | Soft corr | Hard-only corr | Hard-only change in B contribution |
+|---|---|---|---|---|---|
+| Easiest | 12.7% | 0.947 | 0.940 | 0.933 | -0.0036 |
+| 2 | 19.4% | 0.895 | 0.889 | 0.879 | -0.0050 |
+| 3 | 24.7% | 0.847 | 0.833 | 0.822 | -0.0070 |
+| Hardest | 43.2% | 0.463 | 0.470 | 0.473 | +0.0084 |
+
+On 800 train sequences the fine-tunes saw, the hardest quartile gains more (0.481 -> 0.495 soft, 0.500
+hard-only), the other three lose more (hard-only -0.026 to -0.031 correlation), and the total falls even in
+sample (0.6764 -> 0.6716 -> 0.6659).
+
+- **The idea works where it aims.** Training on the hard blocks improves the hard blocks of unseen B
+  (correlation +0.010 hard-only, +0.007 soft), about half the in-sample gain (+0.019). That is learning that
+  transfers, not memorization; the pre-registration's guessed mechanism was wrong.
+- **It costs more everywhere else.** One set of weights cannot fit the hard blocks better without fitting the
+  rest worse. The three easier quarters (57% of the weight) lose 0.016 of B contribution, the hardest gains
+  0.008. Repeating the step (most wrong, then the next most wrong) repeats the trade.
+- **Decision:** close hard-example weighting for this student, as pre-registered. Open: the hard-only model is
+  better on the hardest quarter, so a causal gate that could recognize those rows would recover part of
+  +0.008 (perfect routing by the labelled quartile; labels are not available at inference).
