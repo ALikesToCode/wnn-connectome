@@ -107,6 +107,8 @@ def load_model(checkpoint):
 def validate_final(arm, seed, cohort, provenance):
     directory = role_directory(arm, seed)
     checkpoint = torch.load(directory / "last.pt", map_location="cpu", weights_only=False)
+    if checkpoint.get("arm") != arm or checkpoint.get("seed") != seed:
+        raise ValueError("final checkpoint does not match the requested arm and seed")
     meta = json.loads((directory / "meta.json").read_text())
     records = [json.loads(line) for line in (directory / "log.jsonl").read_text().splitlines()]
     initial = torch.load(directory / "initial.pt", map_location="cpu", weights_only=False)

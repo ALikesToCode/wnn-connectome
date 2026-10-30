@@ -36,6 +36,24 @@ def runtime_barrier():
     receipt = json.loads(path.read_text())
     if receipt.get("passed") is not True or receipt.get("protocol_sha256") != experiment.PROTOCOL_SHA256:
         raise ValueError("passing CPU runtime and parity receipt is required before fitting")
+    expected = {"connectome/local_attention.py", "connectome/local_attention_cpu.py",
+                "scripts/local_attention_bench.py", "connectome/engine.py",
+                "connectome/export.py", "connectome/model.py", "tools/utils.py"}
+    recorded = receipt.get("source_sha256", {})
+    if set(recorded) != expected or any(experiment.digest(experiment.REPO / name) != value
+                                      for name, value in recorded.items()):
+        raise ValueError("runtime receipt source bytes are missing or stale")
+    timing = receipt.get("timing", {})
+    base = np.asarray(timing.get("baseline_us"), dtype=float)
+    attention = np.asarray(timing.get("attention_us"), dtype=float)
+    if (base.shape != (3,) or attention.shape != (3,) or not np.isfinite(base).all()
+            or not np.isfinite(attention).all() or (base <= 0).any() or (attention <= 0).any()):
+        raise ValueError("runtime receipt lacks three finite positive paired measurements")
+    projected = 172 + (1541 - 172) * float((attention / base).max())
+    rss = timing.get("maximum_rss_bytes", float("inf"))
+    if (projected > 3300 or 1.1 * projected >= 3600 or not 0 < rss < 12 * 1024**3
+            or receipt.get("parity", {}).get("passed") is not True):
+        raise ValueError("recorded runtime or parity does not reconstruct as a pass")
     return {"path": str(path), "sha256": experiment.digest(path)}
 
 

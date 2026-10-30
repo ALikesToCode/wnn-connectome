@@ -153,3 +153,22 @@ def test_fitting_refuses_existing_output_before_reading_initial_data(tmp_path, m
     (tmp_path / "attention_s0").mkdir()
     with pytest.raises(FileExistsError, match="must be new"):
         training.prepare_initializers(None, [0], {})
+
+
+def test_runtime_pass_cannot_authorize_unbound_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(experiment, "DIRECTORY", tmp_path)
+    (tmp_path / "runtime").mkdir()
+    (tmp_path / "runtime/summary.json").write_text(json.dumps({
+        "passed": True, "protocol_sha256": experiment.PROTOCOL_SHA256, "source_sha256": {}}))
+    with pytest.raises(ValueError, match="source bytes"):
+        training.runtime_barrier()
+
+
+@pytest.mark.parametrize("arm,seed", [("base", 0), ("attention", 1)])
+def test_directory_role_cannot_mislabel_another_checkpoint(tmp_path, monkeypatch, arm, seed):
+    monkeypatch.setattr(experiment, "DIRECTORY", tmp_path)
+    directory = tmp_path / "attention_s0"
+    directory.mkdir()
+    torch.save({"arm": arm, "seed": seed}, directory / "last.pt")
+    with pytest.raises(ValueError, match="requested arm and seed"):
+        experiment.validate_final("attention", 0, None, {})
