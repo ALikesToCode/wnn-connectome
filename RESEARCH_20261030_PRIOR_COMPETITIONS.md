@@ -101,7 +101,10 @@ with a 10% allowance, using 1.23 GiB peak RSS. These are estimates calibrated
 from actual single-model scoring times, not an official paired runtime.
 
 Accuracy must be checked using A-only analogs; the production members have
-seen all validation labels. A runtime pass alone cannot qualify a submission.
+seen all validation labels. The subsequent
+[fixed A-only screen](RESEARCH_20261030_CPU_BUDGET_RESULTS.md) failed: the pair
+trailed the stronger single and exceeded the allowed train-holdout loss.
+No paired submission was made. A runtime pass alone cannot qualify a submission.
 Attention and larger models remain possible research directions, but none of
 these sources demonstrates the required marginal gain per CPU second here.
 The first-place objective remains unachieved.

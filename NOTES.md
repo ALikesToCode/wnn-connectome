@@ -40,9 +40,12 @@ Takeaways:
 - gamma 2 vs gamma 1 on the leaderboard: -0.0011, the same direction and size as on B. The 3.5x
   transfer of the original row weighting does not extend to tuning gamma.
 - The distilled LSTM128 alone equals yesterday's two-model ensemble on the leaderboard (0.65578).
-- Our submissions run concurrently on the scorer and slow each other down. Both GRU128+LSTM128 pairs
+- Our submissions ran concurrently on the scorer and slowed each other down. Both GRU128+LSTM128 pairs
   (50m26s when run alone on 2026-10-25) TIMED OUT at 61m57s while running alongside each other and
-  a single. Never submit anything over ~40 min alone-time; with students, singles are enough.
+  a single. The former ~40-minute policy addressed that contention. October 30: use the actual
+  60-minute allocation for accuracy-qualified candidates with measured margin, running alone.
+  Require a conservative estimate <=55 minutes and a 10% stress estimate <60 minutes; see
+  RESEARCH_20261030_CPU_BUDGET.md. Never overlap such a probe with another submission.
 - The LSTM single took 34m57s on the scorer (local 28 us/row) while the GRU single took 25m41s
   (local 23 us/row). Pairs may approach the 60 min limit; prefer single students.
 
@@ -1298,6 +1301,27 @@ faster kernels, low rank and int8/BF16 engines have nothing to deploy.
   0.979 on per-sequence summaries, scripts/period_weights.py). Compare train-only and train + valid models
   rather than assuming the latter must win; seed soups of fine-tunes from one base cost nothing at inference
   (tools/soup.py). See RESEARCH.md for the extended source list and untried directions.
+
+## Submission plan, 2026-10-30 UTC (full-budget pair rejected locally)
+
+At 00:31 UTC, the page confirms **0/5 today**, 23 total, zero active, rank
+**86/5584**, best **0.66442**. All 23 prior scores and durations are unchanged.
+The UTC reset completed; no new score needs adding to the public table.
+Receipt: `runs/submission_checks/20261030_0031_r16_no_upload.json`.
+
+The fixed 50/50 ENS6-seed-2 + LA16 production pair passes FP32 parity (maximum
+error 1.30e-6), packing and one-core runtime feasibility: 46.94 minutes projected,
+51.63 with 10% stress, 1.24 GiB peak process RSS. It is not eligible to submit:
+its A-only analog scores B **0.683489**, below the stronger single **0.683760**.
+Gain versus the matched seed-2 single is +0.000432 (chain CI +0.000029 to
++0.000845), but the train-holdout change is -0.000321, below the -0.000300 floor.
+Both predeclared failures stand; do not tune blend weights or resubmit this pair.
+
+**Upload queue: empty.** The runtime pass demonstrates available capacity; it
+does not qualify a failed accuracy screen. Keep today's slots available for a
+new qualified candidate. No first-place result has been achieved. Protocol and
+results: `RESEARCH_20261030_CPU_BUDGET.md`, `RESEARCH_20261030_CPU_BUDGET_RESULTS.md`.
+Completed-competition evidence: `RESEARCH_20261030_PRIOR_COMPETITIONS.md`.
 
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 
