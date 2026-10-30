@@ -69,12 +69,19 @@ On 800 train sequences the fine-tunes saw, the hardest quartile gains more (0.48
 hard-only), the other three lose more (hard-only -0.026 to -0.031 correlation), and the total falls even in
 sample (0.6764 -> 0.6716 -> 0.6659).
 
-- **The idea works where it aims.** Training on the hard blocks improves the hard blocks of unseen B
-  (correlation +0.010 hard-only, +0.007 soft), about half the in-sample gain (+0.019). That is learning that
-  transfers, not memorization; the pre-registration's guessed mechanism was wrong.
+- **The idea works where it aims, a little.** Training on the hard blocks raises the correlation on the
+  hardest quarter of unseen B by +0.010 (hard-only) and +0.007 (soft), about half the in-sample gain (+0.019).
+  About half of that is rescaling: recalibrated on A per tick class x row type (weighted least squares
+  y ~ a p + b, every run), the hard-only gain is +0.006, and the hardest quarter's |y|-weighted sign error
+  falls only from 28.28% to 28.20%. The model gets slightly better on the hard rows; it does not learn the
+  next move. The pre-registered mechanism (pure memorization) was too strong, the predicted sign right.
 - **It costs more everywhere else.** One set of weights cannot fit the hard blocks better without fitting the
-  rest worse. The three easier quarters (57% of the weight) lose 0.016 of B contribution, the hardest gains
-  0.008. Repeating the step (most wrong, then the next most wrong) repeats the trade.
+  rest worse: the three easier quarters (57% of the weight) lose 0.016 of B contribution while the hardest
+  gains 0.008 (calibrated: 0.010 against 0.004; net B -0.0060 hard-only, -0.0023 soft). Repeating the step
+  (most wrong, then the next most wrong) repeats the trade.
+- **Rescaling alone is not a free gain.** The same A calibration applied to the control moves its B from
+  0.68322 to 0.68340.
 - **Decision:** close hard-example weighting for this student, as pre-registered. Open: the hard-only model is
   better on the hardest quarter, so a causal gate that could recognize those rows would recover part of
-  +0.008 (perfect routing by the labelled quartile; labels are not available at inference).
+  +0.004 (calibrated) to +0.008 (raw), the gain of perfect routing by the labelled quartile, which no model
+  has at inference.

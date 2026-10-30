@@ -4,8 +4,10 @@ Blocks of 500 rows after warm-up are ranked by the error of a reference that def
 scripts/hard_weights.py did on train: out-of-fold fold students (gru128_la16oof_f4_*), error relative to the mean
 block error of the tick class, quartiles within class. Each run's score is split exactly into additive quartile
 contributions (scripts/error_anatomy.contributions), so its change from the control decomposes too; the
-within-quartile correlation is reported beside it.
+within-quartile correlation and |y|-weighted sign error are reported beside it.
 - valid B (out of sample for every run): reference = mean of the four fold students, weights |y| on the true mask;
+  again after recalibrating each run on valid A (weighted least squares y ~ a p + b per tick class, and per tick
+  class x row type), to separate rescaling from better predictions;
 - train (in sample for the fine-tunes): N non-holdout sequences, each scored by the fold student that never saw
   it, weights |y| x P3 as in training.
 Quartiles use labels, so this is a diagnostic, not a selection rule.
@@ -21,7 +23,7 @@ import torch
 from connectome.data import WARMUP, Split, T, holdout_split, train_folds
 from connectome.metric import predict_split
 from connectome.train import VALID_B
-from scripts.error_anatomy import contributions, wp
+from scripts.error_anatomy import contributions, row_features, wp
 from scripts.student_anatomy import load
 
 BLOCK = 500
@@ -54,8 +56,9 @@ def quartiles(ref, Y, W, cls):
 
 
 def decompose(P, Y, W, bucket):
-    """Mean over targets: total score, per-quartile additive contribution, weight share, within correlation."""
-    out = {"score": 0.0} | {n: {"contribution": 0.0, "weight_share": 0.0, "within_corr": 0.0} for n in NAMES}
+    """Mean over targets: score, per-quartile additive contribution, weight share, within correlation, sign error."""
+    out = {"score": 0.0} | {n: {"contribution": 0.0, "weight_share": 0.0, "within_corr": 0.0, "sign_error": 0.0}
+                            for n in NAMES}
     for k in range(2):
         m = W[..., k] > 0
         y, p, w, b = Y[..., k][m], P[..., k][m], W[..., k][m], bucket[m]
@@ -66,8 +69,24 @@ def decompose(P, Y, W, bucket):
             out[n]["contribution"] += float(con[q]) / 2
             out[n]["weight_share"] += float(w[s].sum() / w.sum()) / 2
             out[n]["within_corr"] += float(wp(y[s], p[s], w[s])) / 2
+            out[n]["sign_error"] += float((w[s] * (np.sign(p[s]) != np.sign(y[s]))).sum() / w[s].sum()) / 2
     return {k: round(v, 5) if isinstance(v, float) else {kk: round(vv, 5) for kk, vv in v.items()}
             for k, v in out.items()}
+
+
+def calibrate(PA, YA, WA, cellA, PB, cellB, ncell):
+    """Per-cell weighted least squares y ~ a p + b on A, applied to B; one fit per target."""
+    out = PB.copy()
+    for k in range(2):
+        for c in range(ncell):
+            m = (cellA == c) & (WA[..., k] > 0)
+            if not m.any():
+                continue
+            p, y, w = PA[..., k][m].astype(np.float64), YA[..., k][m], WA[..., k][m]
+            Z = np.stack([p, np.ones_like(p)], 1) * np.sqrt(w)[:, None]
+            a, b = np.linalg.lstsq(Z, y * np.sqrt(w), rcond=None)[0]
+            out[..., k][cellB == c] = a * PB[..., k][cellB == c] + b
+    return out
 
 
 @torch.no_grad()
@@ -89,8 +108,21 @@ def main():
     W = np.abs(Y) * np.asarray(valid.M[b])[:, WARMUP:, None]
     ref = sum(predict(f"gru128_la16oof_f4_{k}", valid, b, dev) for k in range(4)) / 4
     bucket = quartiles(ref, Y, W, cls)
-    report["valid_B"] = {n: decompose(predict(n, valid, b, dev), Y, W, bucket) for n in args.runs}
-    print(json.dumps(report["valid_B"]), flush=True)
+    a = np.setdiff1d(np.arange(valid.n), VALID_B)
+    cls_a = np.abs(np.load("runs/probes/valid_tick.npy")[a][:, None] - QS[None, :]).argmin(1)
+    YA = np.clip(np.asarray(valid.Y[a], np.float32)[:, WARMUP:], -2, 2)
+    WA = np.abs(YA) * np.asarray(valid.M[a])[:, WARMUP:, None]
+    cells = {"class": (np.repeat(cls_a[:, None], YA.shape[1], 1), np.repeat(cls[:, None], Y.shape[1], 1), 4)}
+    cells["class_x_rowtype"] = (cells["class"][0] * 3 + row_features(a)[1], cells["class"][1] * 3 + row_features(b)[1], 12)
+    report["valid_B"], report["valid_B_calibrated"] = {}, {c: {} for c in cells}
+    for n in args.runs:
+        PB = predict(n, valid, b, dev)
+        report["valid_B"][n] = decompose(PB, Y, W, bucket)
+        PA = predict(n, valid, a, dev)
+        for c, (ca, cb, nc) in cells.items():
+            report["valid_B_calibrated"][c][n] = decompose(calibrate(PA, YA, WA, ca, PB, cb, nc), Y, W, bucket)
+        del PA, PB
+    print(json.dumps(report["valid_B"]), json.dumps(report["valid_B_calibrated"]), flush=True)
 
     train = Split("train", "P3")
     tr_cls = np.abs(np.load("runs/probes/train_tick.npy")[:, None] - QS[None, :]).argmin(1)
