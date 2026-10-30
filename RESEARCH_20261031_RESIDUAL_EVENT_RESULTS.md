@@ -99,3 +99,12 @@ No new backbone/teacher training, nested full-model run, export, submission or
 leaderboard check has occurred in this experiment. The current best submission
 artifact is unchanged. A successful local target screen would still need matched
 seeds, full-pipeline isolation, deployment checks and organizer-hidden evidence.
+
+## Follow-up completed
+
+The separately frozen competition-target screen has now completed and failed its
+advancement gate. The event-size improvement above is preserved, but its fixed
+linear target calibration is not a qualified model. See
+`RESEARCH_20261031_EVENT_TARGET_RESULTS.md` for actual target scores, independent
+verification, unperformed downstream stages and the next-thread handoff. Do not
+rerun the target screen as if it were still pending.
