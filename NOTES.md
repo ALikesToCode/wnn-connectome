@@ -1394,6 +1394,15 @@ GRU256 0.68328 / 0.67061 and GRU128 0.68167 / 0.67074. It fits the teacher bette
 0.2528 vs 0.2613) and generalizes worse. Architecture does not raise the causal ceiling; stop architecture
 work.
 
+Third deep-research report, 2026-10-30 (ChatGPT conversation 6ae441b9, written from the technical report):
+its first-ranked step is the residual reachability diagnostic, already run above (correlation 0.01-0.05),
+which by its own rule ends its second step, reachability-gated distillation (arXiv 2607.27055). Its third,
+next-i0-event hazard/sign/size outputs fed back as recurrent inputs, is a linear readout of a state the GRU
+already carries, trained by the event supervision that cost B in proportion to its weight (Sol round 3).
+Its fourth, warm-up-conditioned event priors, overlaps the causal class router and specialists (+0.00057).
+Its selection advice matches ours: rank finals on B, train holdout, class-3 and quiet-row correlation and
+seed spread, treat sub-0.001 B gains as provisional, and choose final-family diversity by error correlation.
+
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 
 Allocate one discretionary public probe before the UTC reset. This releases one
