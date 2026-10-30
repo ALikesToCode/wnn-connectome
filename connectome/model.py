@@ -24,6 +24,7 @@ import torch.nn.functional as F
 from connectome.book import BookEncoder
 from connectome.boundary_norm import BoundaryNorm, validate_boundary_norm
 from connectome.causal_scale import CausalScale, validate_causal_scale
+from connectome.hybrid import HybridStack, validate_hybrid
 from connectome.input_interaction import InputInteraction, validate_input_interaction
 from connectome.lattice import SUPPORT as LATTICE_SUPPORT
 from connectome.min_gru import MinGRU, validate_min_gru_tau
@@ -47,7 +48,7 @@ class ModelConfig:
     ema_alphas: tuple[float, ...] = ()
     d_in: int = 128
     in_act: str = "silu"          # none | relu | silu | tanh
-    rnn: str = "gru"              # gru | lstm | mingru
+    rnn: str = "gru"              # gru | lstm | mingru | hybrid (connectome/hybrid.py, pattern in extra)
     hidden: int = 128
     layers: int = 2
     residual: bool = False
@@ -60,6 +61,10 @@ class ModelConfig:
         validate_boundary_norm(self)
         validate_causal_scale(self)
         validate_min_gru_tau(self.rnn, self.extra.get("min_gru_tau_max", 0))
+        if self.rnn == "hybrid":
+            if self.layers != 1 or self.residual or self.extra.get("event_rnn") or self.extra.get("instrument_memory"):
+                raise ValueError("hybrid is one stack: layers 1, no residual, event_rnn or instrument memory")
+            validate_hybrid(self.extra.get("hybrid", ""), self.hidden, *self.hybrid_args()[1:])
         validate_input_interaction(self.extra.get("input_interaction", ""),
                                    self.extra.get("interaction_rank", 0), self.d_in, self.extra)
         memory = self.extra.get("instrument_memory", 0)
@@ -70,6 +75,11 @@ class ModelConfig:
             raise ValueError("instrument memory requires GRU, differences, an event/row clock, and no event_rnn/drop_cols")
         if self.extra.get("lattice_aux", "") not in ("", "joint", "independent"):
             raise ValueError("lattice_aux must be joint or independent")
+
+    def hybrid_args(self):
+        e = self.extra
+        return (e.get("hybrid", ""), int(e.get("hybrid_heads", 4)), int(e.get("hybrid_window", 256)),
+                int(e.get("hybrid_conv", 7)), float(e.get("hybrid_mlp", 3.0)))
 
     @property
     def n_feat(self) -> int:
@@ -148,7 +158,10 @@ class SeqModel(nn.Module):
         rnn_cls = nn.GRU if cfg.rnn == "gru" else nn.LSTM
         self.rnns = nn.ModuleList()
         for _ in range(cfg.layers):
-            if cfg.rnn == "mingru":
+            if cfg.rnn == "hybrid":
+                pattern, heads, window, conv, mlp = cfg.hybrid_args()
+                self.rnns.append(HybridStack(width, cfg.hidden, pattern, heads, window, conv, mlp))
+            elif cfg.rnn == "mingru":
                 self.rnns.append(MinGRU(width, cfg.hidden, tau_max=cfg.extra.get("min_gru_tau_max", 0)))
             else:
                 self.rnns.append(rnn_cls(width, cfg.hidden, batch_first=True))

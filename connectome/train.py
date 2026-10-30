@@ -232,7 +232,13 @@ def git_sha():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True)
-    ap.add_argument("--rnn", default="gru", choices=("gru", "lstm", "mingru"))
+    ap.add_argument("--rnn", default="gru", choices=("gru", "lstm", "mingru", "hybrid"))
+    ap.add_argument("--hybrid", default="", help="hybrid layer pattern over c (gated short conv), g (gated delta "
+                    "rule), s (sliding-window attention), e.g. cgcscgcs; requires --rnn hybrid --layers 1")
+    ap.add_argument("--hybrid-heads", type=int, default=4)
+    ap.add_argument("--hybrid-window", type=int, default=256)
+    ap.add_argument("--hybrid-conv", type=int, default=7)
+    ap.add_argument("--hybrid-mlp", type=float, default=3.0)
     ap.add_argument("--min-gru-tau-max", type=float, default=0,
                     help="mingru only: initial retention times log-spaced from 2 to this value (0 = zero gate bias)")
     ap.add_argument("--hidden", type=int, default=128)
@@ -474,9 +480,12 @@ def main():
                                  ("fe_evd", args.fe_evd), ("fe_ext", args.fe_ext), ("fe_ofi", args.fe_ofi),
                                  ("book_encoder", args.book_encoder), ("hist_bins", args.hist_bins),
                                  ("hist_readout", args.hist_readout), ("min_gru_tau_max", args.min_gru_tau_max),
-                                 ("lattice_aux", args.lattice_aux))
+                                 ("lattice_aux", args.lattice_aux), ("hybrid", args.hybrid))
                if v or (k == "min_gru_tau_max" and args.rnn == "mingru")},
     }
+    if args.rnn == "hybrid":
+        cfg_values["extra"].update(hybrid_heads=args.hybrid_heads, hybrid_window=args.hybrid_window,
+                                   hybrid_conv=args.hybrid_conv, hybrid_mlp=args.hybrid_mlp)
     try:
         cfg = ModelConfig(**cfg_values)
         validate_state_replay(cfg, args.state_replay)
