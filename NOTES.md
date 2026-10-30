@@ -1280,10 +1280,14 @@ faster kernels, low rank and int8/BF16 engines have nothing to deploy.
 - Wunder Predictorium (2026, same t0/t1 targets and weighted Pearson, 32-feature book, 1000-row sequences):
   public write-ups use causal GRUs on raw features plus lags/rolling means, |y|-weighted MSE (beat Huber and a
   batch-correlation loss), seed/size ensembles with per-target blends. Finalists report strong distribution
-  shift between splits and a large shake-up in the private re-scoring; a public top-3 entry fell to 12th and
-  credits not training the final model on train + valid. SWA "helped a bit" for a 74th place.
-- Wunder RNN Challenge (2025, next-state R^2): GRU ensembles matched the top; a 7th-place entry used an
-  attention + LSTM + TCN hybrid (GALAM). insuperabilehart won it (now 9th here, 0.67106).
+  shift between splits and a large shake-up in the private re-scoring. Correction, October 30: the author
+  reports public third at one point, fifth at the finish and private twelfth, and retrospectively regrets
+  omitting train + valid; that is an untested explanation, not a private-test ablation. SWA "helped a bit"
+  for a self-reported 74th place, with no quantitative ablation or ensemble recipe disclosed.
+- Wunder RNN Challenge (2025, next-state R^2): correction, October 30: a post-competition GRU portfolio's
+  development CV resembles top leaderboard numbers but does not establish a winning hidden-test score.
+  The official runner-up reports transformers; the seventh-place author describes a Transformer/LSTM/TCN
+  hybrid (GALAM). Neither discloses a reproducible winning recipe. insuperabilehart won the competition.
 - Jane Street Real-Time Market Data Forecasting (2024-25) second place (Patrick Yam; the winner was ms
   capital, corrected 2026-10-27): GRU-based axial transformer, global
   normalization, multitask auxiliary targets, loss = metric, fixed-epoch seed averaging, online learning
