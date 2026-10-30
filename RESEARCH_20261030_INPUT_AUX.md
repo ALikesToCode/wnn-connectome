@@ -36,6 +36,17 @@ future-input auxiliary family (Looking Ahead, JEPA, PathFM variants) for this st
 Both arms within -0.0015..+0.0007 B of the control, central -0.0003 (the stronger weight lower); the gate
 fails.
 
-## Results
+## Results (2026-10-30, runs/inaux_pipe/holdout.jsonl)
 
-Pending.
+**Gate fails; the future-input auxiliary family is closed for this student.**
+
+| Run | B | B vs control | Train holdout | Holdout vs control |
+|---|---|---|---|---|
+| gru128_ens6_e6 (control) | 0.68236 | | 0.67076 | |
+| inaux003_gru128_ens6_e6 (chosen on holdout) | 0.68187 | -0.00049 | 0.67058 | -0.00018 |
+| inaux03_gru128_ens6_e6 | 0.68138 | -0.00098 | 0.67022 | -0.00054 |
+
+Both arms are inside the predicted range and the stronger weight is lower, as predicted. The auxiliary is
+learned (the logged loss includes it: final 0.0047 and 0.0221 against 0.0018 for the control), and it
+costs B in proportion to its weight. Shaping the recurrent state to forecast future inputs competes with the
+teacher target instead of adding usable information, the same result as staged input pretraining.

@@ -1381,6 +1381,12 @@ AdamW) on the GRU128 student's hidden matrices, learning rates 1e-3 / 2e-3 / 4e-
 4e-3 arm is -0.00016 B; the gate fails. Muon learns faster early but ends at the same function. No SOAP or
 SoftServe follow-up.
 
+Experiment outcome, 2026-10-30 (pre-registered, `RESEARCH_20261030_INPUT_AUX.md`): a training-only head on
+the top GRU state predicting future input-window changes (16/64/256 rows, all 112 channels), trained jointly
+with ENS6 distillation, gives B 0.68187 / 0.68138 at weights 0.003 / 0.03 against 0.68236, holdout -0.0002 /
+-0.0005. The gate fails and the cost grows with the weight. Close the future-input auxiliary family (Looking
+Ahead, JEPA, PathFM variants) for this student.
+
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 
 Allocate one discretionary public probe before the UTC reset. This releases one
