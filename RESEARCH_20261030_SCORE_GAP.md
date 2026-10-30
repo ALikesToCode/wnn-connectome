@@ -23,8 +23,9 @@ either one. Both exclude valid A/B and the standard 400-sequence train holdout.
 They still inherit the existing teacher and research-selection limitations.
 
 Fit a gate on scored valid-A rows only. Exclude A sequences whose known recording
-chain touches B or the 400-sequence train holdout. Evaluate all B and the train
-holdout once after fitting. Keep the separate R17 reserved cohort untouched.
+chain touches B or the 400-sequence train holdout. Evaluate all B and the 200
+previously screened train-holdout sequences once after fitting. Exclude the
+200 R17 reserved IDs from this run.
 B is a reused research screen, not an unbiased final test.
 
 Let p0 and p1 be the clipped normal and hard-only predictions. The deployable
@@ -47,7 +48,7 @@ single coefficient per target minimizes the same A weighted squared loss.
 
 Pass requires B mean gain at least +0.001 against BOTH controls, nonnegative
 target-wise gains, positive lower 95% paired known-chain bootstrap bounds
-(10,000 draws, seed 2026103018), train-holdout P3 mean no worse than either
+(10,000 draws, seed 2026103018), 200-sequence train-holdout P3 mean no worse than either
 control, and class-3 B correlation no worse than the normal control. Failure
 parks this gate with no feature/penalty/threshold sweep or upload. A pass only
 permits a separately specified replication and trained runtime/parity checks.
@@ -72,3 +73,11 @@ Var_Q(E_Q[Y|history])/Var_Q(Y). We do not know that conditional distribution.
 The remaining error of a fitted model mixes misspecification, estimation,
 distribution shift and any irreducible conditional variation. Do not call all
 of 1-rho squared noise, or call 98.6% shared ensemble error irreducible.
+
+Partition correction before fitting: the standard 400 holdout IDs contain all
+200 R17 reserved IDs and all 200 R17 screening IDs. The original protocol's
+400-sequence evaluation conflicted with protecting the reserved half. Resolve
+that conflict by evaluating only the screening half, with unchanged accuracy
+thresholds, and retaining all 400 chains in the A exclusion. Prior experiments
+already evaluated the full 400, so R17's reserved half is not historically
+untouched. No new gate fit or held-out measurement preceded this correction.
