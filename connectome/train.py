@@ -221,6 +221,20 @@ def optimizer_step_count(source_sizes, batch, chunk, epochs, length, warmup):
     return steps
 
 
+def make_optimizers(model, trained, args):
+    """AdamW on every trained parameter, or Muon on the model's 2-D hidden weights (input projection and
+    packed recurrent matrices, one block each) with AdamW on heads, biases and auxiliary modules."""
+    if args.optimizer == "adamw":
+        return [torch.optim.AdamW(trained, lr=args.lr, weight_decay=args.wd, betas=(0.9, 0.99))]
+    ids = {id(p) for p in trained}
+    matrices = [p for n, p in model.named_parameters() if id(p) in ids and p.ndim == 2 and "head" not in n]
+    picked = {id(p) for p in matrices}
+    rest = [p for p in trained if id(p) not in picked]
+    return [torch.optim.Muon(matrices, lr=args.muon_lr or args.lr, weight_decay=args.wd,
+                             adjust_lr_fn="match_rms_adamw"),
+            torch.optim.AdamW(rest, lr=args.lr, weight_decay=args.wd, betas=(0.9, 0.99))]
+
+
 def git_sha():
     try:
         return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=RUNS.parent,
@@ -298,6 +312,9 @@ def main():
     ap.add_argument("--chunk", type=int, default=1000)
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--wd", type=float, default=1e-4)
+    ap.add_argument("--optimizer", choices=("adamw", "muon"), default="adamw",
+                    help="muon: torch Muon (RMS matched to AdamW) on 2-D hidden weights, AdamW on the rest")
+    ap.add_argument("--muon-lr", type=float, default=0.0, help="Muon learning rate; 0 uses --lr")
     ap.add_argument("--warmup-frac", type=float, default=0.03)
     ap.add_argument("--clip", type=float, default=1.0)
     ap.add_argument("--loss", default="mse", help="mse | corr | both | histogram (requires --hist-readout)")
@@ -393,6 +410,8 @@ def main():
                              or not args.lattice_weight > 0 or not math.isfinite(args.lattice_weight)):
         ap.error("--lattice-aux needs a finite positive --lattice-weight, without microbatching, mixup, "
                  "density dropping or the histogram loss")
+    if args.optimizer == "muon" and args.input_whiten:
+        ap.error("--optimizer muon cannot combine with --input-whiten")
     if args.micro_batch < 0 or args.micro_batch > args.batch:
         ap.error("--micro-batch must be between 0 and --batch")
     if args.micro_batch and (args.rnn != "mingru" or args.loss != "mse" or args.amp != "none"
@@ -594,10 +613,11 @@ def main():
             raise ValueError("input whitening cannot freeze the input projection")
     if event is not None:
         trained += list(event.parameters())
-    opt = torch.optim.AdamW(trained, lr=args.lr, weight_decay=args.wd, betas=(0.9, 0.99))
+    opts = make_optimizers(model, trained, args)
     warm = max(1, int(total_steps * args.warmup_frac))
-    sched = torch.optim.lr_scheduler.LambdaLR(
-        opt, lambda s: min(1.0, (s + 1) / warm) * 0.5 * (1 + math.cos(math.pi * min(1.0, s / total_steps))))
+    scheds = [torch.optim.lr_scheduler.LambdaLR(
+        o, lambda s: min(1.0, (s + 1) / warm) * 0.5 * (1 + math.cos(math.pi * min(1.0, s / total_steps))))
+        for o in opts]
     ema_model = copy.deepcopy(model).eval() if args.weight_ema else None
     if kd is not None:
         kd.attach(model)   # after the EMA copy, which would otherwise copy the hook
@@ -721,7 +741,8 @@ def main():
                 if replay is not None:
                     replay.remember(xc, state)
                 lo = max(0, WARMUP - s)
-                opt.zero_grad(set_to_none=True)
+                for o in opts:
+                    o.zero_grad(set_to_none=True)
                 if args.micro_batch:
                     loss, state = backward_mse_microbatches(
                         model, xc, yc, args.micro_batch, state,
@@ -791,10 +812,12 @@ def main():
                     torch.nn.utils.clip_grad_norm_(event.parameters(), args.clip)
                 if conditioning is not None:
                     conditioning.prepare_gradient()
-                opt.step()
+                for o in opts:
+                    o.step()
                 if conditioning is not None:
                     conditioning.synchronize()
-                sched.step()
+                for sc in scheds:
+                    sc.step()
                 step += 1
                 if ema_model is not None:
                     with torch.no_grad():
@@ -809,7 +832,7 @@ def main():
                 n_loss += 1
             if bi % 10 == 0:
                 print(f"ep {epoch} batch {bi}/{len(seq_order)} loss {run_loss / max(1, n_loss):.5f} "
-                      f"lr {sched.get_last_lr()[0]:.2e} {time.time() - t0:.0f}s", flush=True)
+                      f"lr {scheds[-1].get_last_lr()[0]:.2e} {time.time() - t0:.0f}s", flush=True)
         for it in iters.values():
             next(it, None)  # finish each prefetcher so its last pinned batch goes back to the free list
         rec = dict(epoch=epoch, train_loss=run_loss / max(1, n_loss), secs=time.time() - t0)
