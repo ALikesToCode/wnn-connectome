@@ -75,13 +75,19 @@ sample (0.6764 -> 0.6716 -> 0.6659).
   y ~ a p + b, every run), the hard-only gain is +0.006, and the hardest quarter's |y|-weighted sign error
   falls only from 28.28% to 28.20%. The model gets slightly better on the hard rows; it does not learn the
   next move. The pre-registered mechanism (pure memorization) was too strong, the predicted sign right.
-- **It costs more everywhere else.** One set of weights cannot fit the hard blocks better without fitting the
-  rest worse: the three easier quarters (57% of the weight) lose 0.016 of B contribution while the hardest
+- **These two fixed fine-tunes lose more elsewhere.** The three easier quarters (57% of the weight) lose
+  0.016 of B contribution while the hardest
   gains 0.008 (calibrated: 0.010 against 0.004; net B -0.0060 hard-only, -0.0023 soft). Repeating the step
-  (most wrong, then the next most wrong) repeats the trade.
+  (most wrong, then the next most wrong) was not tested and cannot be ruled out from these runs alone.
 - **Rescaling alone is not a free gain.** The same A calibration applied to the control moves its B from
   0.68322 to 0.68340.
 - **Decision:** close hard-example weighting for this student, as pre-registered. Open: the hard-only model is
   better on the hardest quarter, so a causal gate that could recognize those rows would recover part of
   +0.004 (calibrated) to +0.008 (raw), the gain of perfect routing by the labelled quartile, which no model
   has at inference.
+
+Scope correction after the score-gap audit: the +0.004 to +0.008 above describes
+switching on the labelled hardest quartile, not the maximum gain of any router.
+A label-informed per-row convex mixture is a different, stronger diagnostic;
+its result and a fixed input-only gate are in RESEARCH_20261030_SCORE_GAP_RESULTS.md.
+The failed screen closes these tested weightings, not all possible specialist training.

@@ -1302,7 +1302,7 @@ faster kernels, low rank and int8/BF16 engines have nothing to deploy.
   rather than assuming the latter must win; seed soups of fine-tunes from one base cost nothing at inference
   (tools/soup.py). See RESEARCH.md for the extended source list and untried directions.
 
-## Submission plan, 2026-10-30 UTC (pair and attention rejected locally)
+## Submission plan, 2026-10-30 UTC (no qualified upload)
 
 At 00:31 UTC, the page confirms **0/5 today**, 23 total, zero active, rank
 **86/5584**, best **0.66442**. All 23 prior scores and durations are unchanged.
@@ -1419,6 +1419,24 @@ error) scores B 0.68076 / train holdout 0.66694 with soft hardness weights and 0
 hardest quarter alone, against the P3 control 0.68322 / 0.67264; the gate fails. The hardest quarter of
 unseen B improves (+0.010 correlation, +0.006 after A recalibration, sign error 28.28% -> 28.20%) while the
 three easier quarters lose twice the score. Closed for this student.
+
+Score-gap audit, 2026-10-30 17:30 UTC: sampled parquet/array alignment, the trained
+ENS6 export and metric checks pass. True-label predictions score 1; CPU/FP32
+maximum prediction difference is 5.36e-6. The normal control reproduces B
+0.683220861. Class 3 carries 48.88% of metric weight and 67.90% of affine
+residual error. Shared ensemble errors and future-event oracles do not establish
+an irreducible-noise fraction or a universal causal ceiling; the earlier reports
+now qualify those claims. The 200 R17 reserved sequences are inside the repeatedly
+evaluated standard 400 holdout and are not historically untouched.
+
+The fixed input-only hard-specialist gate, fitted on 822 chain-purged A sequences,
+scores B 0.683426823: gain +0.000205963, chain 95% [-0.000086531, +0.000514966].
+It loses 0.000692734 on the 200 previously screened train-holdout sequences
+(reserved IDs excluded). Both constant-blend coefficients fitted on A are zero.
+The +0.001/positive-bound/holdout gates fail; park this gate without a sweep or
+upload. Independent reconstruction agrees. **Upload queue remains empty** and
+first place remains unachieved. Protocol and findings:
+`RESEARCH_20261030_SCORE_GAP.md`, `RESEARCH_20261030_SCORE_GAP_RESULTS.md`.
 
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 

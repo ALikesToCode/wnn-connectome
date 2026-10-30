@@ -9,8 +9,9 @@ Uses the prediction cache of scripts/pool_predict.py (every eligible causal stud
 3. Right and wrong: per row the share of members whose calibrated sign matches the label (rows with y != 0),
    and the metric weight on rows that nearly every member gets right, nearly every member gets wrong, or split.
 4. Routing: B when each B sequence and target uses its best member in hindsight (an upper bound inflated by
-   selection noise), and an honest split: choose each sequence's member on rows before 10,000 and score the
+   selection noise), and a temporal label-informed split: choose each sequence's member on rows before 10,000 and score the
    rows from 10,000 on, against the consensus and the best single member by train holdout on the same rows.
+   First-half labels are unavailable at inference, so this diagnostic is not a deployable causal router.
 5. Value of information: B of the train-only consensus plus future facts, each fitted on A with per-class
    coefficients and scored on B: timing of i0 activity (rows to the next i0 price event, events in the next
    16 / 64 rows), the 22-column change at the next i0 price event, the 22-column i0 and i1 changes over the

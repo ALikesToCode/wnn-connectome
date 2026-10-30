@@ -63,3 +63,11 @@ GRU128 recovers almost none of the lookahead teachers' advantage over ENS6, and 
 class-3 rows where the gap lives. Within this model family, the teacher information that a causal prefix can
 predict is already in ENS6; better privileged teachers or reachability-gated distillation have nothing left
 to transfer. This does not test architectures other than GRU128.
+
+Mathematical clarification from the later score-gap audit: the conditional-mean
+argument above omits the outcome-dependent fitting weights. For the actual
+weighted squared loss the population optimum is
+R*(H) = E[w(T-C)|H] / E[w|H], where H is the available history and C is causal.
+Thus C + R*(H) = E[wT|H] / E[w|H], not generally E[T|H]. The measured failures
+remain unchanged. They bound these fitted GRU128 residual models, not all causal
+functions or the irreducible error. The original pre-run predictions are retained.

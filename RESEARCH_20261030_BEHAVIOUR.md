@@ -59,7 +59,7 @@ reaches only 0.68613 (+0.003), in line with the diversity bound above.
 
 ## 2. Where the models are wrong: together, on the same rows (`scripts/consensus_anatomy.py`)
 
-Each member is calibrated per tick class on A (one slope per class and target), then compared on B with the
+Each member is calibrated globally on A (one slope and intercept per target), then compared on B with the
 calibrated consensus (`runs/probes/consensus_anatomy.json`; numbers are means over both targets).
 
 - **Errors are shared.** With A-calibrated members, mean member squared error = consensus error + member
@@ -73,11 +73,12 @@ calibrated consensus (`runs/probes/consensus_anatomy.json`; numbers are means ov
   weight, 62% of error; rows at an i0 event: 21% of weight, 11% of error. Rows with |y| near 3q (q the class
   tick): 34% of weight, 54% of error. Whether the next mid move continues or reverses the last
   one makes no difference: each half has the same share of weight and error.
-- **Routing to the best member per sequence does not exist causally.** Picking each B sequence's best member in
-  hindsight scores 0.730 (a selection on B itself: noise, not skill). The honest version, choosing each
+- **The tested first-half selection does not transfer to the second half.** Picking each B sequence's best member in
+  hindsight scores 0.730 (a selection on B itself, not a deployable result). Choosing each
   sequence's member on rows < 10000 and scoring rows >= 10000, scores 0.662, against 0.693 for the consensus and
-  0.694 for the best single model by train holdout (`event_control_s0`). Which member is best on a sequence's
-  first half says nothing about its second half.
+  0.694 for the best single model by train holdout (`event_control_s0`). This also requires first-half labels,
+  which the inference interface never reveals, so it is not a deployable causal router. It does not rule out
+  an input-only gate; that separate test is recorded in RESEARCH_20261030_SCORE_GAP_RESULTS.md.
 
 ## 3. What the ideal model knows (value of information)
 
@@ -96,9 +97,10 @@ available at inference; this measures what is missing, not a model). "Alone" dro
 | Next-event change and timing | 0.751 | 0.8527 | +0.171 |
 | All event facts | 0.772 | 0.8538 | +0.172 |
 
-- **The target is mostly the next i0 book move.** The 22-column change at the next i0 event, with no history at
+- **The next i0 event carries substantial additional target information.** The 22-column change at the next i0 event, with no history at
   all, scores 0.737, above every causal model. Added to the consensus it gives 0.840: about half of the gap to
-  a perfect score is the size and direction of the next book move.
+  a perfect score is removed by this particular future-informed regression. This is not an additive causal
+  attribution or a measurement of how much of that future event was predictable from the past.
 - **A fixed 16-row window misses it.** The heavy rows sit in quiet stretches (section 2) where the next event is
   usually more than 16 rows away, so the 16-row future change adds only +0.002 in a linear fit. The nonlinear
   lookahead teachers get more from the same window (LA16 0.743, LA64 0.832) because they can read the first
@@ -154,7 +156,10 @@ error is the |y|-weighted share of rows with |y| >= 2q whose predicted sign is w
 
 ## What this means for training
 
-The models share one blind spot: the direction and size of the next i0 book move, worst in class-3 quiet
-stretches long after the last event. Averaging, routing, larger models and fine-tuning all leave it alone,
-because no causal member carries information about it that the others lack. Gains have to come from a causal
-signal that forecasts the next i0 move better, or from the sequence level (+0.030 if known).
+The tested models share a large blind spot associated with the direction and size of the next i0 book move,
+worst in class-3 quiet stretches long after the last event. Their shared teacher/objective history limits the
+independence of these models. The observed ensemble decomposition bounds what averaging these members removes;
+98.6% shared squared error is not 98.6% irreducible noise. Failed architectures and weak linear probes do not
+establish a universal causal ceiling. A useful new predictor must recover information beyond these fitted
+functions on held-out data. The future-event and sequence-level oracles identify associations to investigate,
+not deployable signals or known attainable scores.
