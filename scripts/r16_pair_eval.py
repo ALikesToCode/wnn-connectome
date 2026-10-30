@@ -9,10 +9,16 @@ import torch
 from connectome.data import WARMUP, Split
 from connectome.metric import predict_split
 from connectome.train import RUNS, git_sha
-from scripts.followup_eval import (load_run, moments, select_cohorts, sha256,
-                                   summary, validate_outputs, write_report)
+from scripts.followup_eval import (
+    load_run,
+    moments,
+    select_cohorts,
+    sha256,
+    summary,
+    validate_outputs,
+    write_report,
+)
 from scripts.layer_probe import bootstrap
-
 
 RUN_NAMES = {
     "ens6": "r16_ens6_s2_validA",
