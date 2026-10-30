@@ -1364,6 +1364,17 @@ class-3 rows. ENS6 + R loses 0.0002-0.0003 B and 0.0001-0.0002 holdout; beta cho
 Gate fails for both arms. The reachable part of the teacher signal is already in ENS6, so reachability-gated
 or stronger privileged distillation has nothing left to transfer to this model family. Close the branch.
 
+Literature check, 2026-10-30: three agents read all 1,396 Hugging Face papers from October 2026
+(architectures, training, time series), and two deep-research reports covered frontier LLM blocks and
+competition/microstructure ideas. None gives a measured path to +0.005. The ranked microstructure ideas are
+already tested here: i1 traces since the last i0 event (B -0.00033), cross-instrument signed area, queue-flow
+features, target/lattice forensics, and causally routed tick-class specialists (B +0.00057). The one
+transferable architecture result is arXiv 2606.12364: at 1-40M parameters on time series, xLSTM [3:1] beats
+Mamba-2 and Gated DeltaNet, and a delta rule allowed negative eigenvalues (beta in (0, 2)) nearly closes the
+gap. The large hybrid run (`RESEARCH_20261030_HYBRID.md`) tests the same question with Gated DeltaNet. The
+only untested cheap lead the paper agents agree on is a training-only joint future-input auxiliary,
+expected ~0.
+
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 
 Allocate one discretionary public probe before the UTC reset. This releases one
