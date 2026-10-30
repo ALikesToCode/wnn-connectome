@@ -1357,6 +1357,13 @@ experiment, and the site was not rechecked. Protocol and complete results:
 `RESEARCH_20261030_LOCAL_ATTENTION.md`,
 `RESEARCH_20261030_LOCAL_ATTENTION_RESULTS.md`.
 
+Experiment outcome, 2026-10-30 (pre-registered, `RESEARCH_20261030_RESIDUAL.md`): can a causal network
+predict a lookahead teacher's advantage over ENS6? A GRU128 trained on clip(T) - clip(ENS6) correlates with
+the true residual on B at only **0.045 / 0.028** (LA16) and **0.017 / 0.013** (LA64), about 0.01 on quiet
+class-3 rows. ENS6 + R loses 0.0002-0.0003 B and 0.0001-0.0002 holdout; beta chosen on A gives 0.
+Gate fails for both arms. The reachable part of the teacher signal is already in ENS6, so reachability-gated
+or stronger privileged distillation has nothing left to transfer to this model family. Close the branch.
+
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 
 Allocate one discretionary public probe before the UTC reset. This releases one
