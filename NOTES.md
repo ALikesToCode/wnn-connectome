@@ -1403,6 +1403,23 @@ Its fourth, warm-up-conditioned event priors, overlaps the causal class router a
 Its selection advice matches ours: rank finals on B, train holdout, class-3 and quiet-row correlation and
 seed spread, treat sub-0.001 B gains as provisional, and choose final-family diversity by error correlation.
 
+Behaviour audit, 2026-10-30 (`RESEARCH_20261030_BEHAVIOUR.md`, diagnostic only): over 253 cached students
+the equal-weight average is exactly mean quality x diversity; the 166 train-only members correlate 0.983, so
+their average (0.68184) sits above the mean member and below the best (0.68328), and honest ensemble selection
+gains +0.001-0.002. Calibrated on A, the students' B errors are 98.6% shared: 79.5% of the metric weight is on
+rows that at least 95% of them get right, 11.6% on rows at most 5% get right; class 3 has 49% of the weight
+and 68% of the shared error. The 22-column i0 change at the next i0 event lifts the calibrated consensus from
+0.682 to 0.840 (0.737 alone); event timing or the next 16 rows of i0 or i1 add at most +0.002, the realized
+sequence level +0.030. Per-sequence routing chosen on the first half loses 0.031. GRU128, GRU256 and the 7M
+hybrid share one class profile (class 3 at 0.43, 21% tail sign errors).
+
+Experiment outcome, 2026-10-30 (pre-registered, `RESEARCH_20261030_HARD_EXAMPLES.md`): fine-tuning
+gru128_ens6_e6 for 2 epochs on its hardest blocks (500-row blocks ranked within class by out-of-fold student
+error) scores B 0.68076 / train holdout 0.66694 with soft hardness weights and 0.67605 / 0.66103 on the
+hardest quarter alone, against the P3 control 0.68322 / 0.67264; the gate fails. The hardest quarter of
+unseen B improves (+0.010 correlation, +0.006 after A recalibration, sign error 28.28% -> 28.20%) while the
+three easier quarters lose twice the score. Closed for this student.
+
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 
 Allocate one discretionary public probe before the UTC reset. This releases one
