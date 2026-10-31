@@ -176,3 +176,37 @@ generalization on the LA16ENS target.
 Gate "scale helps" (B >= 0.68528 with holdout >= 0.67061): fails. The prediction (0.6833-0.6850) was wrong in
 direction: more training on the same target lowers both B and holdout. Length is closed for GRU256; the
 size question waits for tfS.
+
+### Result 2 (2026-10-31): tfS ends below GRU256; attention at 11.6M parameters is not ahead
+
+`tfS_la16ens_c2` ran tfS's third and fourth epochs (the continuation's epochs 0 and 1) alongside the GRU256
+continuation; training ended at 15:05 UTC and scoring at 15:07. Start: `runs/tfS_la16ens/last.pt`, the end of its
+second epoch, B 0.67827, trainer hold_all 0.45177, train loss 0.29214; its holdout P3 was never measured.
+11,612,966 parameters (`runs/tfS_la16ens_c2/meta.json`).
+
+| Epoch | Train loss | B | Trainer hold_all |
+|---:|---:|---:|---:|
+| 1 | 0.33406 | 0.67622 | 0.44395 |
+| 2 | 0.29214 | 0.67827 | 0.45177 |
+| 3 (continuation epoch 0) | 0.28382 | 0.67987 | 0.45561 |
+| 4 (continuation epoch 1) | 0.27825 | **0.68047** | 0.45792 |
+
+Epochs 1-2 are the original run (`runs/tfS_la16ens/log.jsonl`: seed 0, peak lr 6e-4); epochs 3-4 are the
+continuation (`runs/tfS_la16ens_c2/log.jsonl`: seed 1, AdamW restarted with a 3% warm-up to lr 3e-4, then decaying
+to zero). `holdout_eval` on the final checkpoint: B 0.68047, holdout P3 **0.66991**
+(`runs/finish_scale_20261031/holdout.jsonl`). Against the start: B +0.00220, hold_all +0.00615, train loss
+-0.0139. Unlike GRU256's, this restart cost nothing visible: B rose in the continuation's first epoch.
+
+Gate "scale helps" (B >= 0.68528 with holdout >= 0.67061): fails on both parts, B by 0.00481 and holdout by
+0.00070. The prediction (0.6805-0.6835, central 0.682) missed low: 0.68047 is 0.00003 under the bottom of the
+range and 0.0015 under its centre. tfS ends 0.00281 below GRU256's starting point (B 0.68328), so attention at
+11.6M parameters is not ahead of GRU256 on this target. Its holdout P3 is 0.0007 below GRU256's 0.67061 and 0.0050
+above the overfit GRU256 continuation (0.66489): on the train holdout it generalizes about as well as GRU256, and
+its deficit is on B.
+
+B still rose in the fourth epoch (+0.00060, hold_all +0.00231), so a longer tfS stays untested. That epoch ended
+with the learning rate annealed below 1e-7 (`runs/tfS_la16ens_c2/stdout.log`), so part of its rise is the anneal
+itself. The rule that would close size and length (both runs within 0.001 of their start) does not fire: GRU256
+moved -0.00257 and tfS +0.00220. Neither decision path of this addendum triggers, since no run passed the gate and
+the GRU256 continuation did not gain, so it yields no new teacher and no longer student run. The parent's "scale
+ruled out at this budget" gate needs tfL, which never ran: above 11.6M parameters the size question stays open.

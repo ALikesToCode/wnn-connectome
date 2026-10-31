@@ -1302,18 +1302,19 @@ faster kernels, low rank and int8/BF16 engines have nothing to deploy.
   rather than assuming the latter must win; seed soups of fine-tunes from one base cost nothing at inference
   (tools/soup.py). See RESEARCH.md for the extended source list and untried directions.
 
-## Large models and fine-tuned LLMs, 2026-10-31 UTC (running; pre-registered)
+## Large models and fine-tuned LLMs, 2026-10-31 UTC (finished; pre-registered)
 
-Question: does size, or LLM pretraining, reach first-place level (train-only B >= 0.692)? Protocol, gates and
-predictions: `RESEARCH_20261031_SCALE_LLM.md`. Running unattended:
-- Arm A (`connectome-scale-ladder` systemd unit): causal attention stacks tfS 11.6M (4 epochs), tfL 218.7M
-  (2 epochs), tfM ~53M (3 epochs) on all 204M fitting rows, LA16ENS target, batch 32, about 15 GPU-hours.
-  Sliding-window attention now runs through FlexAttention on CUDA (the masked SDPA ran out of 24 GB).
-- Arm C (`connectome-after-tfl`): after tfL is scored, Gemma 4 E2B with LoRA on the production features,
-  3,500 steps of 8 x 2,048-row windows (~21% of one pass), then tfM.
-- Arm B (`connectome-gemini-eval`): Gemini 3.5 Flash-Lite supervised tuning on Vertex AI (free-trial project,
-  35,000 text rows, 73.2M billable tokens, ~$220), then scoring on 5,000 matched valid-B rows. Local controls on
-  the same inputs: ENS6 **0.67892**, MLP 0.62798, ridge 0.60883 (`runs/gemini_sft_20261031/local_controls.json`).
+Question: does size, or LLM pretraining, reach first-place level (train-only B >= 0.692)? Protocol, gates,
+predictions and results: `RESEARCH_20261031_SCALE_LLM.md`; in context: `RESEARCH_20261031_METHOD_AUDIT.md`.
+- Arm A: tfS (causal attention, 11.6M parameters, four epochs on all 204M fitting rows, LA16ENS target) ends at
+  B **0.68047**, train holdout P3 0.66991, below GRU256 (0.68328); the gate fails (Result 2), though B still
+  rose in the fourth epoch. Six more GRU256 epochs overfit: B 0.68328 -> 0.68071 (Result 1).
+- Arm B: Gemini 3.5 Flash-Lite tuned on 35,000 text rows scores 0.180 against ENS6 0.635 on the 2,021 B rows it
+  answered; ridge on the same numeric inputs scores 0.609. The gate fails; the text route is closed.
+- Never ran: tfL (218.7M), tfM (~53M) and arm C (Gemma 4 E2B with LoRA). Google Cloud refused GPU quota, also
+  after the paid upgrade, and the Kaggle T4 worker cannot hold the bf16 full-data package
+  (`RESEARCH_20261031_CLOUD_MIGRATION.md`; recipes `plans/vertex_scale.plan`, `plans/kaggle_scale.plan`). The
+  "scale ruled out" verdict needs tfL, about 4.2 hours per epoch on the local GPU.
 
 Discord, 31 Oct (read-only; `runs/discord_recon_20261031/notes.md`): top-24 at 02:29 UTC led by
 G_alzi-Research 0.6758 (about 7 submissions; "bitter lesson", "never used their gru", no EMAs or hand

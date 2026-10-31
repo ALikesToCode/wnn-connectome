@@ -21,7 +21,7 @@ reachable with past data only, because another team reached it; none of the chec
 | Error split (`gru128_ens6_e6` on B) | t0 - t1 holds 90.5% of the target variance and 86% of t0's error variance; corr(t0, t1) = -0.81 | the error is mostly about direction | `scripts/error_sum_diff.py`, `runs/method_audit_20261031/error_sum_diff.txt` |
 | Lookahead ladder (B) | ENS6 0.68297; LA8 0.71541; LA16 0.74267; LA16ENS 0.74557; LA32 0.78146; LA64 0.83171 | most of the distance to 1 is future information | `scripts/lookahead_ladder.py`, `runs/method_audit_20261031/lookahead_ladder.txt` |
 | Six more epochs of GRU256 | B 0.68328 -> 0.68071; train holdout 0.67061 -> 0.66489 | overfits; closed | `RESEARCH_20261031_SCALE_LLM.md`, Result 1 |
-| tfS to its scheduled four epochs | running; after its third epoch B 0.67987, trainer hold_all 0.45561 | pending | `RESEARCH_20261031_SCALE_LLM.md`, Result 2 |
+| tfS to its scheduled four epochs | B 0.67827 -> 0.68047 over epochs 3-4; train holdout P3 0.66991; B still rose in epoch 4 | below GRU256 (B 0.68328); gate fails; a longer tfS is untested | `RESEARCH_20261031_SCALE_LLM.md`, Result 2 |
 | Independence of validation halves | B is a seeded random half (`connectome/train.py:67`), so recordings split into linked sequences can sit in both halves; gates since 29 October include an unlinked-B guard | known; the leak in earlier A-fitted results was never measured in one place | `NOTES.md:1160`, `RESEARCH_20261029_PUBLIC_FOLLOWUP.md` |
 | Public-score mapping | fitted on seven train-only submissions (r = 0.957); first place maps to about B 0.692 | an extrapolation from train-only points | `NOTES.md:1164` |
 
@@ -51,8 +51,10 @@ From the read-only Discord notes (`runs/discord_recon_20261031/notes.md`):
 
 1. **Team merge.** The only measured route to +0.003 or more, if a partner's model is independent enough.
    Deadline 2026-11-01 23:59 UTC; joins are final.
-2. **tfS at full length.** Its fourth epoch was still running when this audit was written; Result 2 in
-   `RESEARCH_20261031_SCALE_LLM.md` records it against the pre-registered gates.
+2. **Larger attention models.** tfS (11.6M parameters) finished below GRU256 and failed its gate (Result 2 in
+   `RESEARCH_20261031_SCALE_LLM.md`), but tfM (about 53M), tfL (218.7M) and the Gemma 4 backbone never ran, and
+   tfS was still rising slowly in its fourth epoch. The pre-registered "scale ruled out" verdict needs tfL, about
+   4.2 hours per epoch on the local GPU.
 3. **The exact target formula.** Known: targets change only on i0 price events, lie on a per-sequence
    lattice, and have a horizon fixed neither in rows nor in i0 events. The formula would show whether recent
    labels can be rebuilt at short delay; true labels 16 rows old are worth +0.131 as an oracle, and every
