@@ -1350,8 +1350,8 @@ was checked on our data and its designs trained here; code vendored in `audit/gp
   mixed stage stays the proposal. Its 2-epoch cousin scored nothing on public (`gru128_ens6_trlab_ftall`, 0.66405). Built, parity-checked,
   not submitted: `submissions/gru128_ens6_cont6_ftall_s{0,1,2}.zip` (hashes in `RESEARCH_20261031_ARCH_MEMORY.md`).
   They are in no submission plan; the scheduled checks must not upload them. Spending slots on them is the user's call.
-- Tooling bug found: `connectome.data.Prefetcher` leaks the last pinned batch buffers of every epoch (about 1-2 GB per
-  epoch per process); long runs fill memory. Not fixed yet.
+- Tooling bug found: `connectome.data.Prefetcher` (`reuse=True`) leaks pinned batch buffers, about 1.7 GB per epoch per
+  process, so long runs fill memory. Mechanism not yet pinned down. Not fixed yet.
 
 ## Submission plan, 2026-10-30 UTC (no qualified upload)
 

@@ -267,9 +267,12 @@ Read together, 0, 2, 6 and 12 epochs give about 0, +0.0003, +0.0010 and -0.0005 
 was picked by a pre-registered recipe, not by this curve, but the curve says the gain depends on length and could sit
 on either side of an optimum the private set does not share.
 
-Deviation. The 12-epoch fits stalled from about 20:02 to 21:55 UTC: `connectome.data.Prefetcher` never returns the
-last one or two pinned batch buffers of an epoch to its pool, so every epoch maps new 1.09 GB buffers; three
-12-epoch processes filled the job's 40 GB memory cap and the kernel thrashed. The cap was raised to 66 GB on the
+Deviation. The 12-epoch fits stalled from about 20:02 to 21:55 UTC: the pinned batch buffers of
+`connectome.data.Prefetcher` (`reuse=True`) are not all returned to their pool, so the processes kept mapping new
+1.09 GB buffers, about 1.7 GB per epoch per process; three 12-epoch processes filled the job's 40 GB memory cap and
+the kernel thrashed. The pool code suggests the end-of-epoch item is lost, but after 8 epochs one process held 67
+leaked mappings, at least ten of them full-batch size although each epoch ends on a partial batch, so more than that
+item leaks; count mappings per epoch before writing a fix. The cap was raised to 66 GB on the
 live unit and the fits resumed; buffer bookkeeping does not touch the arithmetic, so the results are unaffected.
 The leak predates tonight (every run that uses `reuse=True` has it) and is not yet fixed.
 
