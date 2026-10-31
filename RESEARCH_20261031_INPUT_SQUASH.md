@@ -48,3 +48,22 @@ hold_all. The final checkpoints are scored with `scripts/holdout_eval.py` (B tru
   second seed pair is needed before either verdict.
 
 Prediction: asinh minus control +0.0005 B (range -0.0010 to +0.0030); the fresh control within 0.0005 of 0.68167.
+
+## Result (2026-10-31): gate fails, input scaling closed
+
+| Run | B after epochs 1-6 | Trainer hold_all, last | Train holdout (holdout_eval, P3) |
+|---|---|---:|---:|
+| `sq_ctl_s0` | 0.67484 0.67826 0.67872 0.68135 0.68140 **0.68167** | 0.46102 | 0.67074 |
+| `sq_asinh_s0` | 0.67382 0.67752 0.67861 0.68065 0.68088 **0.68136** | 0.46210 | 0.67124 |
+
+asinh minus control: B **-0.00031** (the gate needs +0.0010), trainer hold_all +0.00108, train holdout +0.00050.
+The gate fails. asinh is below the control on B after every epoch, while both train-holdout measures are slightly
+higher; neither difference is large enough to act on.
+
+The fresh control reproduced `gru128_la16ens_e6` exactly, B and hold_all identical after every epoch: training
+is deterministic for a fixed seed under the current code, so the difference above is the transform and the
+trajectory change it causes, not rerun noise. Predictions: the difference (+0.0005 predicted, -0.0010 to +0.0030)
+landed inside its range; the control matched as predicted.
+
+Decision: inputs reaching 240 standard deviations are not what limits the models; the first layer copes with them.
+No clip8 arm, no CPU-engine work, no deployable retraining. `--in-squash` stays available, refused by export.

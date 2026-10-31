@@ -1486,6 +1486,14 @@ rows it answered; the base model 0.100 against 0.695. Ridge on the same numeric 
 the LLM text route is closed. The large causal transformers and the Gemma backbone have not run (no GPU on the
 trial cloud project, Kaggle T4 too small); tfS reached B 0.67827 after two of four local epochs.
 
+### Input tails screen (2026-10-31): closed
+
+Up to 49 of the 224 standardized inputs have excess kurtosis above 100, and values reach 240 standard deviations
+(`runs/input_tails_20261031`). Bounding them with asinh before the input layer (`--in-squash asinh`, GRU128
+LA16ENS recipe, seed 0) gives B 0.68136 vs 0.68167 for an exact-reproduction control, train holdout +0.0005:
+the pre-registered gate (+0.0010 B and both holdouts up) fails. `RESEARCH_20261031_INPUT_SQUASH.md`.
+Training is deterministic for a fixed seed: the control matched `gru128_la16ens_e6` after every epoch.
+
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 
 Allocate one discretionary public probe before the UTC reset. This releases one
