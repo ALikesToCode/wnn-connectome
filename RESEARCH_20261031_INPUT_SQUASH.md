@@ -7,7 +7,7 @@ candidate explanation for the common 0.682-0.684 B plateau.
 
 ## Evidence that motivates the test
 
-`runs/input_tails_20261031/tails.py` standardizes 50 random train and 50 random valid sequences (rows >= 99) with
+`scripts/input_tails.py` standardizes 50 random train and 50 random valid sequences (rows >= 99) with
 the `gru128_ens6_e6` statistics (receipt `tails.json`):
 
 | | Train | Valid |
