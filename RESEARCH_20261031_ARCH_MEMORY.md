@@ -222,7 +222,7 @@ paired gain: read on local B, +0.00102 falls short; read on public, it has not b
 0.683760, train-holdout change no worse than -0.000300) are cleared by all three seeds, so it is eligible to be
 proposed, not qualified to replace the recipe. Whether to spend a public slot on it is the user's decision.
 
-## Addendum E (19:50 UTC, before running): does length carry the continuation to the replacement bar?
+## Addendum E (19:46 UTC, committed as f35189b before the runs started): does length carry the continuation to the replacement bar?
 
 Amendment note. `RESEARCH_20261031_SCALE_LLM.md` Addendum 2 ends "no further GPU run is started tonight". That
 sentence was written before Result D and closes the tfS route only. The runs below follow a different result,
@@ -245,7 +245,7 @@ incumbent and 6-epoch arms. Predictions: 12-epoch mean +0.0013 (range +0.0005 to
 fails than passes; teacher-only +0.0002 (range -0.0003 to +0.0006), i.e. the label half carries most of the gain.
 Script: `runs/arch_v2_20261031/scripts/length_check.sh`.
 
-## Result E (22:20 UTC): longer is worse; the label half carries the gain
+## Result E (22:19 UTC): longer is worse; the label half carries the gain
 
 `runs/arch_v2_20261031/length_compare.json` (`scripts/length_compare.py`). Post-fine-tune B (true mask) per seed 0 / 1 / 2:
 
@@ -291,7 +291,7 @@ Each pairs with the public score of the same production seed (0.66404 / 0.66403 
 ran beside the 12-epoch fits and two of its fine-tunes died of CUDA OOM; it was discarded and rerun once the card was
 free (`status_attempt1_oom.log`). Nothing was uploaded.
 
-## Addendum F (22:25 UTC, before running): label-only 6 epochs
+## Addendum F (22:20 UTC, committed as 28957ac before the runs started): label-only 6 epochs
 
 Result E says the label half carries the gain, so the remaining question on this stage is whether more label weight
 helps further. Arm: `--objective direct` (labels only, P3 row weights), otherwise exactly Result D's 6-epoch recipe
@@ -300,3 +300,19 @@ post-fine-tune B at least +0.0005 above the 6-epoch mixed arm, all three seeds a
 below it. Otherwise the mixed stage stays and this question closes. Prediction: within +-0.0005 of mixed (central
 -0.0002), so the gate fails. Script: `runs/arch_v2_20261031/scripts/direct_check.sh`; the first memory cap is
 40 GB for three 6-epoch fits (about 10 GB each with the known buffer leak).
+
+## Result F (22:32 UTC): label-only is no better than the mix; the question closes
+
+`runs/arch_v2_20261031/direct_compare.json`. Post-fine-tune, per seed 0 / 1 / 2:
+
+| Arm | B | A-unlinked B | Holdout P3 |
+|---|---|---|---|
+| 6-epoch mixed (Result D) | 0.68411 / 0.68449 / 0.68454 | 0.68912 / 0.68967 / 0.68955 | 0.67196 / 0.67274 / 0.67387 |
+| 6-epoch label-only | 0.68379 / 0.68435 / 0.68455 | 0.68873 / 0.68952 / 0.68941 | 0.67151 / 0.67270 / 0.67407 |
+
+Against the mixed arm: B -0.00033 / -0.00014 / +0.00001 (mean -0.00015), A-unlinked mean -0.00023, holdout mean
+-0.00009. **Gate fails** (it needed +0.0005 on all seeds); the prediction (central -0.0002, within +-0.0005) holds.
+Against the incumbent the label-only arm gains +0.00087 B, close to the mixed arm's +0.00102, which confirms Result E:
+the label signal carries the gain, and keeping half the teacher costs nothing and helps a little. Before its fine-tune
+the label-only arm is lower (B 0.67796 / 0.68002 / 0.67920), so the A fine-tune recovers more of it. The mixed
+6-epoch stage stays the proposal; no further variants of this stage are planned.
