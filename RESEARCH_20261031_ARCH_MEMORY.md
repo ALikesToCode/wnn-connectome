@@ -112,3 +112,31 @@ checkpoints against BASE (the driver evaluates each finished run); no A fine-tun
 or more, A-unlinked B +0.0005 or more, neither target worse by more than 0.0005, train holdout P3 no worse than
 -0.0005. Prediction: memory arms +0.0004 over BASE (80% range -0.0004 to +0.0012), so more likely a fail. It
 starts when the screen's GPU jobs finish.
+
+## Result B (18:50 UTC): the matrix-memory branch fails its screen
+
+Fixed final checkpoints, mean of both targets on the true mask (`runs/arch_v2_mixed_*_s0/evaluation`,
+`runs/arch_v2_mixed_screen_s0.json`):
+
+| Checkpoint | B | t0 / t1 | A-unlinked B | B all rows | Train holdout P3 |
+|---|---:|---:|---:|---:|---:|
+| Incumbent, unchanged | 0.68236 | 0.67886 / 0.68586 | 0.68735 | 0.52069 | 0.67076 |
+| Incumbent + A fine-tune | 0.68377 | 0.68036 / 0.68717 | 0.68886 | 0.52534 | 0.67102 |
+| BASE continuation | 0.68268 | 0.67959 / 0.68577 | 0.68750 | 0.52413 | 0.67292 |
+| UNSIGNED continuation | 0.68245 | 0.67926 / 0.68563 | 0.68727 | 0.52384 | 0.67290 |
+| SIGNED continuation | 0.68249 | 0.67933 / 0.68565 | 0.68731 | 0.52387 | 0.67291 |
+| BASE + A fine-tune | **0.68411** | 0.68069 / 0.68754 | 0.68912 | 0.52681 | 0.67196 |
+| UNSIGNED + A fine-tune | 0.68401 | 0.68058 / 0.68743 | 0.68902 | 0.52665 | 0.67171 |
+| SIGNED + A fine-tune | 0.68403 | 0.68062 / 0.68743 | 0.68906 | 0.52667 | 0.67156 |
+
+After the identical A fine-tune, against BASE: UNSIGNED B -0.00011, A-unlinked -0.00010, train P3 -0.00025;
+SIGNED B -0.00009, A-unlinked -0.00006, train P3 -0.00041. Both miss the +0.0010 gate by about 0.0011, so the
+block stops: no seeds 1 and 2. The branch did learn (head norm 0.16, memory Frobenius norms up to 16, SIGNED used
+erase above 1 on 0.4% of rows), so this is a fitted branch that adds nothing, not an inactive one. The prediction
+(+-0.001, central +0.0003) held in size and missed in sign. `compare.py` sets
+`signed_performance_attribution_gate: true` although SIGNED - UNSIGNED is +0.00002, below its own +0.0005
+threshold; it does not change the verdict, since neither arm passes the main gate.
+
+Side observation, one seed, not a gate: six more epochs on 0.5 ENS6 + 0.5 label at lr 3e-4 lift the incumbent
+by B +0.00032 before and +0.00034 after the A fine-tune, inside the seed spread of the ENS6 students (0.68169-
+0.68236).
