@@ -69,6 +69,41 @@ No billing upgrade was performed. The remaining trial credit has not been verifi
 worker execution, not total API spending; the evaluation still uses the existing fixed 5,000-row tuned and
 1,000-row base protocol. New GPU training remains blocked pending a quota change or another authorized account.
 
+### Paid-account upgrade and GPU requests (2026-10-31, 14:20 UTC)
+
+On the user's instruction the billing account `0109A2-54DC80-8E4257` was upgraded from the free trial to a full
+account in the console (signed in as the trial account). At the upgrade the trial had ₹7,132.67 of credit and
+90 days left; the console states that billing starts only once the trial ends, and remaining credit stays
+usable. October's cost so far is ₹0.44, fully covered by credit.
+
+The upgrade did not unlock GPUs. Every request was refused automatically within seconds, with the same reason
+as before, `NOT_ENOUGH_USAGE_HISTORY`:
+
+| Quota | Requested | Granted |
+|---|---:|---:|
+| Compute Engine `GPUS-ALL-REGIONS-per-project` | 1 | 0 |
+| Vertex `CustomModelTrainingPreemptibleCPUsPerProjectPerRegion`, us-central1 | 12 | 1 |
+| Vertex `CustomModelTrainingL4GPUsPerProjectPerRegion`, us-central1 | 1 | 0 |
+
+Three one-minute probe jobs (`nvidia-smi` only) were each rejected at submission with HTTP 429, so no job was
+created and nothing was charged: spot `a2-highgpu-1g` with an A100 hits
+`custom_model_training_preemptible_cpus`; the same machine on demand hits `custom_model_training_nvidia_a100_gpus`;
+an on-demand `g2-standard-4` with an L4 hits `custom_model_training_nvidia_l4_gpus`. The A2 and G2 training CPU
+quotas are unlimited, and the spot A100, T4, V100, P100 and P4 quotas are one GPU in us-central1, so a grant
+of 12 spot training CPUs remains the single change that would start the prepared spot A100 worker. The
+requests stay on file as quota preferences; repeat them once the paid account has some billing history.
+
+A spending alert now guards the paid account. The Cloud Billing Budget API (`billingbudgets.googleapis.com`) was
+enabled, and the monthly budget "Charges beyond credits" was created on the billing account: ₹1,000, credits
+included (so it measures only what credit does not cover), alerts at 1%, 50% and 100% of current spend (₹10,
+₹500 and ₹1,000). It keeps the default recipients, the billing account's administrators and users. Creation
+failed twice, first with `SERVICE_DISABLED` and then while the newly enabled API propagated; a later retry
+succeeded.
+
+Receipts in `runs/cloud_migration_20261031/` (private): `quota_request_compute_gpus_paid.json`,
+`quota_request_vertex_spot_cpus_paid.json`, `quota_request_vertex_l4.json`, `gpu_probe_job*.json`,
+`gpu_probe_submit*.json`, `budget_create.json`.
+
 `plans/vertex_scale.plan` keeps the frozen tfL and Gemma recipes. `scripts/vertex_submit.sh` packages committed
 source and accepts a 1–24-hour timeout. `connectome.remote_plan` synchronizes complete checkpoints and skips
 completed stages. Gemma checkpoints now include trainable weights, optimizer, normalization and RNG state.
