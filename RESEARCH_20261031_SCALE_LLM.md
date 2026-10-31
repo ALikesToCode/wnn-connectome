@@ -1,0 +1,78 @@
+# Is size the missing ingredient? Large causal models and fine-tuned LLMs (pre-registered 2026-10-31)
+
+Every causal model so far lands at valid B 0.682-0.684: GRU128/192/256, LSTM, minGRU, a causal TCN, a GRU with
+local attention, and the 7.0M hybrid of 2025-2026 LLM blocks (`RESEARCH_20261030_HYBRID.md`, B 0.68217). First
+place on the public board is 0.67450; we are at 0.66442. The user's question: can a much larger model, or a
+fine-tuned LLM (Gemma, Gemini), reach first-place level on this data? This is a measurement of what is possible,
+not a submission candidate; nothing here is exported or uploaded to the competition.
+
+## Win-level target
+
+The seven-point local-to-public fit (`reports/2026-10-31-research-report`, public = 1.100 x all-valid - 0.0968
+for train-only models) puts public 0.6745 at all-valid 0.7012. Train-only models score all-valid about 0.0065
+above B (gru128_ens6e6 0.68938 / 0.68236; hyb7m 0.68848 / 0.68217), and the all-valid fine-tune adds about
++0.0024 public (0.66162 -> 0.66404). A train-only model therefore needs **B >= 0.692** (about +0.009 over the
+best single, gru256_la16ens_e6 at 0.68328) to indicate first-place level. This mapping is an extrapolation.
+
+## Arm A: from-scratch causal transformers on all training rows (RTX 5090)
+
+Attention-only stacks from `connectome/hybrid.py` (pattern of `s` blocks only): sliding-window attention with a
+1,000-row key/value window carried across 1,000-row chunks, QK-RMSNorm, RoPE, a sigmoid gate per head, SwiGLU
+(ratio 3), sandwich RMSNorm, input Linear(224 -> d) over the production inputs (112 raw + 112 differences). On
+CUDA the window mask now runs through compiled FlexAttention (`window_attention_cuda`, equal to the masked SDPA
+within 2e-5 in `tests/test_hybrid.py`); the masked SDPA path stored every score matrix and ran out of 24 GB.
+
+| Arm | Width x blocks | Heads | Parameters |
+|---|---|---|---|
+| tfS | 384 x 6 | 6 | about 11.5M |
+| tfM | 640 x 10 | 10 | about 53M |
+| tfL | 1024 x 16 | 16 | 218,667,266 |
+
+Recipe as the hybrid and GRU controls except where noted: LA16ENS target with alpha 1, P3 row weights, bf16
+autocast, seed 0, 1,000-row chunks, all 10,207 fitting sequences (204M rows per epoch), the standard 400-sequence
+train holdout. Batch 32 sequences instead of 128: at 128 the carried key/value cache of tfL alone is ~16 GB.
+Learning rates fall with width (tfS 6e-4, tfM 4e-4, tfL 3e-4), warm-up 3% and the trainer's schedule. Epoch counts
+are set by measured throughput (an addendum records them before each launch); every epoch logs B and the
+holdout, so the trajectories are comparable even where the totals differ. Scored with `scripts/holdout_eval.py`
+(B with the true mask, holdout with P3) on `last.pt`.
+
+## Arm B: Gemini 3.5 Flash-Lite supervised fine-tuning (Vertex AI, free-trial credit)
+
+`scripts/gemini_sft_data.py` writes one text example per causal row: rows r-3..r0 and the means of the last
+16/64/256/1,024 rows, all 112 features as z-scores x10 (integers, clipped to +-99), about 2,050 tokens. The answer
+is both targets x100 as integers. 35,000 training rows from the 10,207 fitting sequences (rows >= 99, sampled in
+proportion to P3), 500 validation rows from the 400-sequence train holdout, 5,000 evaluation rows uniform over
+the true scored rows of valid B (937 sequences). Seed 0. `scripts/gemini_sft_job.sh` tunes `gemini-3.5-flash-lite`
+for one epoch with adapter size 16 on the `us` endpoint (about 70M training tokens, about $210 of the ~$318
+trial credit; a free-trial account cannot be charged beyond its credit).
+
+`scripts/gemini_sft_eval.py` asks each evaluation row greedily and for 8 samples at temperature 1 (the sample
+mean estimates the conditional mean; greedy returns the mode). Reported on identical rows: tuned Gemini (greedy,
+mean), the untuned base model on the first 1,000 rows, and ENS6 (the causal teacher ensemble, B 0.68297). The
+difference to ENS6 has a 95% sequence-bootstrap interval. Local controls on the same numeric inputs (ridge and an
+MLP fitted on the same 35,000 rows) separate the text representation from the model.
+
+Subset scores are noisier than full-B scores and are compared only within this arm.
+
+## Arm C (addendum before fitting): Gemma 4 as a pretrained backbone
+
+Gemma 4 E2B base weights (public, Apache-style Gemma terms) with numeric input embeddings and a regression head,
+fine-tuned on the same target, against the same architecture from random initialisation. Its input path, window
+and budget are fixed in an addendum before it runs. The rules allow public pretrained models without external
+market data; whether a web-text LLM qualifies is unconfirmed, which does not matter for a measurement.
+
+## Gates (fixed before any result)
+
+- **Win-level**: any arm reaches B >= 0.692 (train-only). Then distilling that model into the CPU budget becomes
+  the main project.
+- **Scale helps**: the best arm A model reaches B >= 0.68528 (GRU256 + 0.002) with holdout >= 0.67061.
+- **Scale ruled out at this budget**: tfL within +-0.001 of GRU256 or below it.
+- **Gemini**: tuned Gemini within 0.01 of ENS6 on the same rows would make the text route worth scaling;
+  otherwise it is closed. If the local controls match Gemini, the representation limits it, not the model.
+
+## Predictions (before running)
+
+- Arm A: B 0.681-0.685 for all three, central 0.6835; larger models fit the teacher better and generalise no
+  better (the hybrid pattern). No arm reaches 0.692.
+- Arm B: ENS6 about 0.68 on the evaluation rows; tuned Gemini mean 0.35-0.55, greedy lower; the base model near 0.
+  The ridge/MLP controls on the same 35,000 rows score within about 0.05 of Gemini.
