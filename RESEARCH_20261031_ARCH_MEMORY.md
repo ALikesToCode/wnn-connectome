@@ -82,7 +82,8 @@ prediction (0.6820-0.6835) missed just low. Seeds 1 and 2 do not run; depth is c
 
 ## Addendum (18:35 UTC, before fitting): the event-anchored latent filter
 
-The lab's third design (`latent_filter/`, not vendored until it earns a result): a 6,088-parameter adapter on
+The lab's third design (vendored unchanged in `audit/gptpro_20261031/lab/latent_filter/` with this repo's
+evaluator `latent_eval.py` beside it; run scripts in `runs/arch_v2_20261031/scripts/`): a 6,088-parameter adapter on
 the frozen `gru128_ens6_e6`. It holds a target prior that refreshes only on i0 price events, four evidence slots
 (i0 non-price, i1, the anonymous columns, survival/context) that update on every row, and adds
 0.25 tanh(gate) x (belief - clip(p)) to the base prediction; the gate starts at zero, so the base is preserved.
