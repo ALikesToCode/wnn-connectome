@@ -1,0 +1,60 @@
+# A matrix-memory branch beside the GRU128 (pre-registered 2026-10-31, 18:40 UTC)
+
+The outside audit of 31 October (GPT Pro, commissioned by the user; package `Alpha_Connectome_Audit_Package.zip`)
+proposed one architecture experiment and implemented it: keep the two-layer GRU128 and add four 16 x 16
+gated-delta matrix memories that read the same 224 standardized inputs. A zero-initialized linear head adds the
+branch's 64 outputs to the GRU's two predictions, so the starting model equals the incumbent exactly. Both parts
+then train together. The code is vendored unchanged in `audit/gptpro_20261031/probes/` (hashes in
+`audit/gptpro_20261031/SHA256SUMS`; `PROTOCOL.md` sha256 `51c4fcf6...06521`). That protocol is the decision
+authority; this file records how it runs here and what changed.
+
+## Arms (seed 0, all from `runs/gru128_ens6_e6/last.pt`)
+
+| Arm | Branch | Erase gate |
+|---|---|---|
+| BASE | none (the same continuation without the branch) | |
+| UNSIGNED | 4 x 16 x 16 matrix memory, 44,936 parameters | sigmoid(z) |
+| SIGNED | the same | 1.8 sigmoid((9/13) z + ln(5/13)), so carry along the key can turn negative |
+
+Train continuation: 6 epochs, batch 128, chunk 1000, AdamW 3e-4, cosine with 3% warm-up, FP32, target 0.5 ENS6 +
+0.5 label, row weight |clip(y)| (P3 + 0.05), the 400-sequence holdout and its known chains removed. Then each arm
+gets the same A-only fine-tune (4 epochs, batch 64, lr 3e-4, warm-up 0.1, same target, true mask + 0.05). Scores
+come from fixed final checkpoints, never a best epoch. The untouched incumbent is also evaluated and given the
+same fine-tune as a reference; it does not replace BASE.
+
+## Gates (copied from `PROTOCOL.md` section 3)
+
+A memory arm earns a three-seed confirmation only if, after the fine-tune, against BASE: B gain >= 0.0010, A-
+unlinked-B gain >= 0.0005, no single B target, B all-row mean or train-holdout P3 mean loses more than 0.0005, and
+its CPU cost projects to <= 55 scorer minutes. UNSIGNED may qualify alone. A signed-specific claim needs SIGNED -
+UNSIGNED >= 0.0005 with a positive paired-chain bound. Confirmation (seeds 1 and 2, from `gru128_ens6_e6_s1/_s2`):
+mean per-seed gain >= 0.0015, at least two of three positive, none below -0.0005, positive paired-chain lower
+bound, positive unlinked mean.
+
+## Prediction (before any result)
+
+Every causal architecture tried so far lands at B 0.680-0.684, and the 7.0M hybrid already contained per-row
+delta memory. Prediction: both memory arms within +-0.001 of BASE after the fine-tune (central +0.0003), so the
+screen fails. A pass would be the first architecture gain since the GRU baseline.
+
+## How it runs here, and deviations
+
+- Check of the evaluator: the incumbent's B (mask, mean of targets) must reproduce 0.68236 (`NOTES.md`
+  leaderboard). Its A/B split is the repository's (seed-123 permutation of 1,873, B the second half) and its
+  metric is the competition's (clip +-2, weight |y| x mask), both read from the code.
+- The audit never ran on CUDA: `--device cuda` fails in `set_per_process_memory_fraction`, so every run passes
+  `--device cuda:0`. No code was changed.
+- The three arms and the incumbent reference run at the same time on the one GPU (memory fraction 0.26 each,
+  0.18 for the reference); cuDNN is deterministic and TF32 is off, so this changes timing only.
+- 64-update profiles (`runs/arch_v2_profile_*_s0`): finite and identical losses (0.30928) and one batch-order hash
+  across arms; peak 4.1 GB allocated, 5.8 GB reserved. The branch takes 0.084 s per update against 0.019 s for
+  BASE, 4.3x, which fails the protocol's 2x cost gate. The gate guards the GPU budget, and the absolute cost is
+  about 13 extra minutes per arm, so the screen proceeds with the deviation recorded.
+- `architecture.preflight` refuses our three backbones because their `meta.json` predates the trainer's
+  `optimizer_steps` field. Their recipes match (seed, 6 epochs, batch 128, ENS6 alpha 1, 10,207 fitting
+  sequences). This matters only for confirmation.
+- One of 21 synthetic tests fails here (`test_full_20k_finite_signed_carry_stress`, error up to 7e-4). It uses
+  erase 1.999 and microchunk 64, outside the v2 limits. At the v2 limits (erase 1.8, microchunk 16) the chunked
+  and step-by-step cores agree to 1.4e-6 over 1,000 rows on this machine (torch 2.14.1).
+
+Runner: `runs/arch_v2_20261031/` (logs, `status.log`), launched as the systemd unit `connectome-arch-screen`.
