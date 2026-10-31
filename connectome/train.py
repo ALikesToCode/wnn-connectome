@@ -263,6 +263,13 @@ def git_sha():
         return "none"
 
 
+def save_resume(path: Path, state: dict):
+    """Replace the resume checkpoint atomically, so a write cut short by preemption keeps the previous one."""
+    tmp = path.with_suffix(".tmp")
+    torch.save(state, tmp)
+    os.replace(tmp, path)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True)
@@ -403,6 +410,9 @@ def main():
     ap.add_argument("--freeze", default="", help="comma-separated parameter-name prefixes to keep fixed, e.g. rnns")
     ap.add_argument("--no-train-data", action="store_true", help="train only on the --train-on-valid sequences")
     ap.add_argument("--mem-frac", type=float, default=0.0, help="cap this process's share of GPU memory")
+    ap.add_argument("--resume-every", type=int, default=0,
+                    help="save runs/NAME/resume.pt every N batches and after each epoch, and continue from it "
+                         "when it exists (preemptible machines)")
     args = ap.parse_args()
     try:
         validate_boundary_training(args)
@@ -444,6 +454,11 @@ def main():
         ap.error("--input-aux needs a finite nonnegative weight, a GRU/LSTM with a linear head and no microbatches")
     if args.optimizer == "muon" and args.input_whiten:
         ap.error("--optimizer muon cannot combine with --input-whiten")
+    if args.resume_every < 0 or (args.resume_every and (args.feat_kd_dim or args.event_aux or args.seq_mixup
+                                                         or args.state_replay or args.input_aux
+                                                         or args.input_whiten)):
+        ap.error("--resume-every needs a nonnegative count and saves no feature-KD, event or input-prediction "
+                 "heads, mixup, replay or whitening state")
     if args.micro_batch < 0 or args.micro_batch > args.batch:
         ap.error("--micro-batch must be between 0 and --batch")
     if args.micro_batch and (args.rnn != "mingru" or args.loss != "mse" or args.amp != "none"
@@ -678,8 +693,37 @@ def main():
 
     step = 0
     best = -1.0
-    for epoch in range(args.epochs):
+    run_loss, n_loss = 0.0, 0
+    start_epoch, start_bi = 0, 0
+    resume_path = out / "resume.pt"
+
+    def checkpoint(epoch, bi, rng_state):
+        # rng_state is the generator at the start of `epoch`: resuming redraws that epoch's batch order
+        save_resume(resume_path, {
+            "model": model.state_dict(), "opts": [o.state_dict() for o in opts],
+            "scheds": [sc.state_dict() for sc in scheds],
+            "ema": None if ema_model is None else ema_model.state_dict(),
+            "rng": rng_state, "torch_rng": torch.get_rng_state(), "cuda_rng": torch.cuda.get_rng_state(),
+            "epoch": epoch, "bi": bi, "step": step, "best": best, "run_loss": run_loss, "n_loss": n_loss})
+
+    if args.resume_every and resume_path.exists():
+        res = torch.load(resume_path, weights_only=False, map_location=device)
+        model.load_state_dict(res["model"])
+        for o, sd in zip(opts, res["opts"]):
+            o.load_state_dict(sd)
+        for sc, sd in zip(scheds, res["scheds"]):
+            sc.load_state_dict(sd)
+        if ema_model is not None:
+            ema_model.load_state_dict(res["ema"])
+        rng.bit_generator.state = res["rng"]
+        torch.set_rng_state(res["torch_rng"].cpu())
+        torch.cuda.set_rng_state(res["cuda_rng"].cpu())
+        start_epoch, start_bi, step, best = res["epoch"], res["bi"], res["step"], res["best"]
+        print(f"resumed at epoch {start_epoch} batch {start_bi} (step {step})", flush=True)
+    for epoch in range(start_epoch, args.epochs):
         model.train()
+        epoch_rng = rng.bit_generator.state
+        skip = start_bi if epoch == start_epoch else 0
         if schedule:
             for split in (train, valid):
                 split.set_teacher(schedule[epoch])
@@ -692,14 +736,13 @@ def main():
             jobs += [(split, perm[i:i + args.batch]) for i in range(0, len(perm) - args.batch + 1, args.batch)]
         order = rng.permutation(len(jobs))
         t0 = time.time()
-        run_loss = 0.0
-        n_loss = 0
+        run_loss, n_loss = (res["run_loss"], res["n_loss"]) if skip else (0.0, 0)
         run_kd = 0.0
         run_event = 0.0
         mixed_batches = 0
         # one prefetcher per split, interleaved in a random order
         per_split = {}
-        for j in order:
+        for j in order[skip:]:
             per_split.setdefault(id(jobs[j][0]), (jobs[j][0], []))[1].append(jobs[j][1])
         use_p = args.row_weight > 0
         use_t = bool(t_name)
@@ -707,6 +750,8 @@ def main():
         iters = {k: iter(Prefetcher(s, b, with_p=use_p, with_t=use_t, reuse=True)) for k, (s, b) in per_split.items()}
         seq_order = [id(jobs[j][0]) for j in order]
         for bi, key in enumerate(seq_order):
+            if bi < skip:
+                continue
             x, y, mtrue, *extra = next(iters[key])
             pw = extra[:1] if use_p else []
             x = x.to(device, non_blocking=True)
@@ -883,6 +928,8 @@ def main():
             if bi % 10 == 0:
                 print(f"ep {epoch} batch {bi}/{len(seq_order)} loss {run_loss / max(1, n_loss):.5f} "
                       f"lr {scheds[-1].get_last_lr()[0]:.2e} {time.time() - t0:.0f}s", flush=True)
+            if args.resume_every and (bi + 1) % args.resume_every == 0:
+                checkpoint(epoch, bi + 1, epoch_rng)
         for it in iters.values():
             next(it, None)  # finish each prefetcher so its last pinned batch goes back to the free list
         rec = dict(epoch=epoch, train_loss=run_loss / max(1, n_loss), secs=time.time() - t0)
@@ -924,6 +971,8 @@ def main():
         print(json.dumps(rec), flush=True)
         log.write(json.dumps(rec) + "\n")
         log.flush()
+        if args.resume_every:
+            checkpoint(epoch + 1, 0, rng.bit_generator.state)
 
 
 if __name__ == "__main__":
