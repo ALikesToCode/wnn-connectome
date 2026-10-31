@@ -90,6 +90,20 @@ def parse(resp: dict) -> list[tuple[float, float]]:
     return out
 
 
+def generation_modes(samples: int) -> dict:
+    thinking = {"thinkingConfig": {"thinkingLevel": "MINIMAL"}}
+    return {"greedy": {"temperature": 0.0, "candidateCount": 1, "maxOutputTokens": 16, **thinking},
+            "sample": {"temperature": 1.0, "candidateCount": samples, "maxOutputTokens": 16, **thinking}}
+
+
+def verify_access(model: str, example: dict, token: Token, samples: int):
+    """Reject an incompatible remote identity or generation mode before recording evaluation rows."""
+    for mode, config in generation_modes(samples).items():
+        response = call(model, example, config, token, tries=1)
+        if response.get("error") or not parse(response):
+            raise RuntimeError(f"{mode} preflight failed: {response.get('error') or 'no parseable answer'}")
+
+
 def score(y, p) -> float:
     return float(np.mean([weighted_pearson(y[:, k], p[:, k]) for k in range(2)]))
 
@@ -115,9 +129,14 @@ def main():
     ap.add_argument("--samples", type=int, default=8)
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--auth", choices=("gcloud", "metadata"), default="gcloud")
+    ap.add_argument("--preflight", action="store_true", help="verify both generation modes without writing responses")
     args = ap.parse_args()
     data = Path(args.data)
     examples = [json.loads(line) for line in (data / "eval.jsonl").read_text().splitlines()]
+    if args.preflight:
+        verify_access(args.model, examples[0], Token(args.auth), args.samples)
+        print(json.dumps({"model": args.model, "preflight": "OK"}))
+        return
     ev = np.load(data / "eval.npz")
     n = args.n or len(examples)
     path = data / f"{args.tag}_responses.jsonl"
@@ -126,9 +145,7 @@ def main():
         for line in path.read_text().splitlines():
             r = json.loads(line)
             done[(r["i"], r["mode"])] = r
-    thinking = {"thinkingConfig": {"thinkingLevel": "MINIMAL"}}
-    modes = {"greedy": {"temperature": 0.0, "candidateCount": 1, "maxOutputTokens": 16, **thinking},
-             "sample": {"temperature": 1.0, "candidateCount": args.samples, "maxOutputTokens": 16, **thinking}}
+    modes = generation_modes(args.samples)
     todo = [(i, m) for i in range(n) for m in modes if (i, m) not in done]
     token, lock = Token(args.auth), threading.Lock()
 
