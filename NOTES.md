@@ -1323,6 +1323,24 @@ features), Mech_Korolya_Artura 0.6747, Order_of_the_Orb 0.6745 (delegates decisi
 public test, gap, private test); ensembles and distillation are explicitly allowed; public write-ups are not
 permitted even after the end; runtime varies, about one run in seven is 10-30% slower.
 
+## Outside audit and its architecture designs, 2026-10-31 UTC (four pre-registered nulls)
+
+The user's commissioned GPT Pro audit (48-record ledger, code fixes, and three untrained architecture designs)
+was checked on our data and its designs trained here; code vendored in `audit/gptpro_20261031/`.
+- Defects (`RESEARCH_20261031_AUDIT_CHECKS.md`): the residual double clip, the ENS6 clip-order mismatch and the
+  write-only TCN context bug are real in code but negligible or absent in our caches (under 0.4% of metric
+  weight; ENS6 B changes by 2.5e-7; the LA16 cache matches its saved-context replay exactly). The other confirmed
+  defects are in deployment tools (parity checks that pass NaN or exit 0 on failure). The audit's
+  target-structure screen finds no formula among 50 fixed families.
+- Architecture (`RESEARCH_20261031_ARCH_MEMORY.md`), each against a matched control, B on the true mask:
+  matrix-memory branch beside GRU128 after the A fine-tune, UNSIGNED -0.00011 and SIGNED -0.00009 vs BASE
+  0.68411; the same branch on the LA16ENS target +0.00001 / +0.00002 vs 0.68161; a third GRU layer 0.68195 vs
+  0.68236; the event-anchored latent filter +0.00012 vs the frozen base, and 0.00010 below its row-clock control.
+  All four gates (+0.0010) fail. The audit's evaluator reproduces our incumbent exactly (B 0.68236).
+- Not run: the raw-event ring (projected 48-53 scorer minutes, too close to the 60-minute limit) and the
+  low-rank transition reserve. A two-seed check of the plain mixed-objective continuation (+0.00034 on seed 0)
+  is running (addendum 19:30 UTC).
+
 ## Submission plan, 2026-10-30 UTC (no qualified upload)
 
 At 00:31 UTC, the page confirms **0/5 today**, 23 total, zero active, rank
