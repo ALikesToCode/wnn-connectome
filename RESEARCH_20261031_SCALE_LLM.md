@@ -125,3 +125,30 @@ rows are a subset; the gap is too large for coverage to explain. The gate (withi
 the fine-tuned-LLM text route. Arms A (tfL, tfM) and C (Gemma) have not run: the trial GCP project has no usable
 GPU quota and the Kaggle worker (2 x T4, 19.5 GiB disk) cannot hold the bf16 full-data package. tfS ran two of
 its four local epochs before it was stopped (B 0.67622, then 0.67827).
+
+## Addendum (2026-10-31, before running): finish the two stopped arm-A trajectories
+
+The scale gates above were never decided. tfS stopped after 2 of its 4 epochs while still rising (B 0.67622, then
+0.67827), and `gru256_la16ens_e6` was still rising at its last epoch (B 0.68291 -> 0.68328, trainer hold_all
+0.46203 -> 0.46234). The 0.682-0.684 plateau across architectures is explained for the ENS6 students (their
+distillation loss falls to 0.0018, so they copy ENS6, B 0.68297), but not for LA16ENS students, which cannot copy
+a teacher that sees 16 future rows (loss stays near 0.26). These two runs decide whether size or length still helps.
+
+1. `tfS_la16ens_c2`: `--init runs/tfS_la16ens/last.pt` (end of its second epoch), 2 epochs at lr 3e-4 (the
+   original cosine was at 2.9e-4 when epoch 3 began), otherwise the ladder recipe above, seed 1. No resume.pt was
+   saved, so AdamW moments restart with a 3% warm-up: this approximates, not reproduces, the original epochs 3-4.
+2. `gru256_la16ens_c6`: `--init runs/gru256_la16ens_e6/last.pt`, 6 more epochs at lr 1e-3 (half the original
+   peak), batch 128, otherwise the original recipe, seed 1. A warm restart: it measures more training on the same
+   target, restart effect included.
+
+Each epoch logs B and hold_all; the final checkpoints are scored with `scripts/holdout_eval.py` (B with the true
+mask, holdout with P3). Gates are the parent's: scale helps at B >= 0.68528 with holdout >= 0.67061, win level at
+B >= 0.692. Deployability is already measured: two-layer GRU192 28.72 us/row (about 43 scorer minutes,
+`NOTES.md:786`), two-layer GRU256 72.5 us/row (over budget, `NOTES.md:1167-1169`), so a GRU256 or tfS gain is a
+teacher gain that reaches a submission only through distillation into a GRU128-192 student.
+
+Predictions: tfS final B 0.6805-0.6835 (central 0.682); GRU256 continuation 0.6833-0.6850 (central 0.6840);
+neither reaches 0.692. Decisions: if either passes "scale helps", it becomes a causal teacher (alone and averaged
+with ENS6) for a GRU128/192 student tested on B and holdout. If only the GRU256 continuation gains, length, not
+attention, is the lever, and the deployable student is retrained longer. If both end within 0.001 of where they
+started, size and length are closed as levers at this data size.
