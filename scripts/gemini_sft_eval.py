@@ -41,15 +41,22 @@ ANSWER = re.compile(r"(-?\d+)\s+(-?\d+)")
 
 
 class Token:
-    def __init__(self):
+    def __init__(self, mode="gcloud"):
         self.value, self.at, self.lock = "", 0.0, threading.Lock()
+        self.mode = mode
 
     def get(self) -> str:
         with self.lock:
             if time.time() - self.at > 1200:
-                env = dict(os.environ, CLOUDSDK_PYTHON=os.environ.get("CLOUDSDK_PYTHON", "/tmp/gcl/py4"))
-                self.value = subprocess.check_output(["gcloud", "auth", "print-access-token"], env=env,
-                                                     text=True).strip()
+                if self.mode == "metadata":
+                    req = urllib.request.Request(
+                        "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token",
+                        headers={"Metadata-Flavor": "Google"})
+                    with urllib.request.urlopen(req, timeout=15) as response:
+                        self.value = json.load(response)["access_token"]
+                else:
+                    self.value = subprocess.check_output(["gcloud", "auth", "print-access-token"],
+                                                         env=os.environ, text=True, timeout=30).strip()
                 self.at = time.time()
             return self.value
 
@@ -107,6 +114,7 @@ def main():
     ap.add_argument("--n", type=int, default=0, help="first n evaluation rows (0 = all)")
     ap.add_argument("--samples", type=int, default=8)
     ap.add_argument("--workers", type=int, default=12)
+    ap.add_argument("--auth", choices=("gcloud", "metadata"), default="gcloud")
     args = ap.parse_args()
     data = Path(args.data)
     examples = [json.loads(line) for line in (data / "eval.jsonl").read_text().splitlines()]
@@ -122,7 +130,7 @@ def main():
     modes = {"greedy": {"temperature": 0.0, "candidateCount": 1, "maxOutputTokens": 16, **thinking},
              "sample": {"temperature": 1.0, "candidateCount": args.samples, "maxOutputTokens": 16, **thinking}}
     todo = [(i, m) for i in range(n) for m in modes if (i, m) not in done]
-    token, lock = Token(), threading.Lock()
+    token, lock = Token(args.auth), threading.Lock()
 
     def work(item):
         i, mode = item
