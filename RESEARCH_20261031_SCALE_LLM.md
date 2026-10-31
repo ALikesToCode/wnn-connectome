@@ -105,3 +105,23 @@ Prediction: B 0.670-0.680.
   better (the hybrid pattern). No arm reaches 0.692.
 - Arm B: ENS6 about 0.68 on the evaluation rows; tuned Gemini mean 0.35-0.55, greedy lower; the base model near 0.
   The ridge/MLP controls on the same 35,000 rows score within about 0.05 of Gemini.
+
+## Arm B result (2026-10-31): gate fails, text route closed
+
+Cloud Run execution `connectome-gemini-eval-6c9f535-first` finished at 09:00 UTC
+(`gs://wnn-train-5ec54b60/runs/gemini_sft_20261031/`, copies of both result files in
+`runs/gemini_sft_20261031/`). Each model is scored against ENS6 on the rows it answered.
+
+| Model | Rows asked | Rows parsed | ENS6 on those rows | Gemini greedy | Gemini mean of 8 | Mean minus ENS6, 95% interval |
+|---|---|---|---|---|---|---|
+| Tuned Gemini 3.5 Flash-Lite | 5,000 | 2,021 | 0.63501 | 0.13594 | 0.18030 | [-0.517, -0.393] |
+| Base Gemini 3.5 Flash-Lite | 1,000 | 966 | 0.69487 | 0.05931 | 0.10034 | [-0.679, -0.512] |
+
+On all 5,000 rows, ridge and an MLP fitted on the same 35,000 numeric rows score 0.60883 and 0.62798 against
+ENS6 0.67892 (`local_controls.json`, reproduced on Kaggle). Tuned Gemini is about 0.45 below ENS6, below its
+predicted 0.35-0.55, and far below a ridge on the same inputs, so the model, not the text representation,
+limits it. Only 2,021 of 5,000 tuned rows returned a parseable answer (5,864 recorded request errors), so its
+rows are a subset; the gap is too large for coverage to explain. The gate (within 0.01 of ENS6) fails: close
+the fine-tuned-LLM text route. Arms A (tfL, tfM) and C (Gemma) have not run: the trial GCP project has no usable
+GPU quota and the Kaggle worker (2 x T4, 19.5 GiB disk) cannot hold the bf16 full-data package. tfS ran two of
+its four local epochs before it was stopped (B 0.67622, then 0.67827).

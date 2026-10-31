@@ -1480,6 +1480,12 @@ upload. Independent reconstruction agrees. **Upload queue remains empty** and
 first place remains unachieved. Protocol and findings:
 `RESEARCH_20261030_SCORE_GAP.md`, `RESEARCH_20261030_SCORE_GAP_RESULTS.md`.
 
+Experiment outcome, 2026-10-31 (pre-registered, `RESEARCH_20261031_SCALE_LLM.md`, arm B): Gemini 3.5
+Flash-Lite tuned on 35,000 text rows scores 0.180 (mean of 8 samples) against ENS6 0.635 on the 2,021 of 5,000 B
+rows it answered; the base model 0.100 against 0.695. Ridge on the same numeric inputs scores 0.609. Gate fails;
+the LLM text route is closed. The large causal transformers and the Gemma backbone have not run (no GPU on the
+trial cloud project, Kaggle T4 too small); tfS reached B 0.67827 after two of four local epochs.
+
 ## Submission plan, 2026-10-29 UTC (one LA16 backup probe)
 
 Allocate one discretionary public probe before the UTC reset. This releases one
