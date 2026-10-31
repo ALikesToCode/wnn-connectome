@@ -96,3 +96,19 @@ no worse than -0.0005, neither target worse; an event-mechanism claim also needs
 Evaluation: `latent_eval.py` (kept with the runs) replays all validation and the 400 holdout with the audit's
 metric code. Prediction: both arms within +-0.0005 of the base; the cap of 0.25 and the frozen base leave little
 room, and the event-clock GRUs of 28 October moved B by +0.00001.
+
+## Addendum (18:40 UTC, before any memory-screen result): the branch on a target the GRU cannot copy
+
+The screen's objective is half ENS6, and a GRU128 already reproduces ENS6 almost exactly (train loss 0.0018), so
+a branch has little to add there by construction. On the LA16ENS target (a teacher that sees 16 future rows) a
+student cannot copy the teacher (`gru128_la16ens_e6` ends at train loss 0.273), and there capacity did help:
+GRU256 0.68328 against GRU128 0.68167. A second, separate block asks whether the memory branch adds useful
+capacity on that target. It is not credited to, or used to rescue, the mixed-objective screen.
+
+Block L: BASE, UNSIGNED and SIGNED continuations from `runs/gru128_la16ens_e6/last.pt` (B 0.68167), objective
+`teacher` with `--teacher LA16ENS` (alpha 1, as that base was trained), otherwise the screen's recipe (6 epochs,
+batch 128, lr 3e-4, 3% warm-up, seed 0, holdout chains removed). Primary comparison: the train-only continuation
+checkpoints against BASE (the driver evaluates each finished run); no A fine-tune in this block. Gate: B +0.0010
+or more, A-unlinked B +0.0005 or more, neither target worse by more than 0.0005, train holdout P3 no worse than
+-0.0005. Prediction: memory arms +0.0004 over BASE (80% range -0.0004 to +0.0012), so more likely a fail. It
+starts when the screen's GPU jobs finish.
