@@ -210,3 +210,25 @@ itself. The rule that would close size and length (both runs within 0.001 of the
 moved -0.00257 and tfS +0.00220. Neither decision path of this addendum triggers, since no run passed the gate and
 the GRU256 continuation did not gain, so it yields no new teacher and no longer student run. The parent's "scale
 ruled out at this budget" gate needs tfL, which never ran: above 11.6M parameters the size question stays open.
+
+### Addendum 2 (2026-10-31 19:55 UTC, pre-registered): is tfS a useful seventh teacher member?
+
+Result 2 left "a longer tfS" open, but tfS reaches a submission only through a teacher, and the GRU teachers
+correlate 0.995-0.999 with each other. Before spending GPU hours on more tfS epochs, one diagnostic decides
+whether the attention model adds anything a GRU does not, as a member beside ENS6.
+
+Inputs (all fixed, nothing is trained): the ENS6 cache (`data/valid/ENS6.npy`), `runs/tfS_la16ens_c2/last.pt`
+(B 0.68047), and the control `runs/gru256_la16ens_e6/last.pt` (B 0.68328, same LA16ENS target, a GRU). Blend
+`(1-w)·ENS6 + w·member` at the fixed weight w = 1/7 (an equal seventh member), with w = 0.25 reported beside it
+and not used for the decision. Scored on B with the true mask and on A-unlinked B (`runs/probes/chain_ids_m2.npy`),
+plus the weighted correlation of each member with ENS6 on B scored rows.
+Script: `runs/tfS_member_20261031/member_blend.py`.
+
+Gate, both required: (1) ENS6 + tfS at w = 1/7 gains at least +0.0010 over ENS6 on B and at least +0.0008 on
+unlinked B; (2) it beats ENS6 + GRU256 at the same weight by at least +0.0005 on B. If both pass, run tfS for 4 more
+epochs (continuing from `tfS_la16ens_c2`, seed 2, lr 3e-4, 3% warm-up) and repeat this diagnostic on the result
+before any student is distilled. If either fails, a longer tfS is closed as a teacher route and no further GPU run is
+started tonight.
+
+Prediction: ENS6 + tfS +0.0003 (range 0 to +0.0008), ENS6 + GRU256 +0.0004; tfS-ENS6 correlation 0.97-0.98, below
+GRU256-ENS6. The gate fails on (1). Precedent: a TCN member added +0.0001 (`NOTES.md:109-112`).
