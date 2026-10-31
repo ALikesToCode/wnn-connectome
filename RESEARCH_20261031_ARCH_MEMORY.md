@@ -290,3 +290,13 @@ arguments (warm-up 0.10 for seed 0, 0.03 for seeds 1 and 2), export, FP32 parity
 Each pairs with the public score of the same production seed (0.66404 / 0.66403 / 0.66442). A first build attempt
 ran beside the 12-epoch fits and two of its fine-tunes died of CUDA OOM; it was discarded and rerun once the card was
 free (`status_attempt1_oom.log`). Nothing was uploaded.
+
+## Addendum F (22:25 UTC, before running): label-only 6 epochs
+
+Result E says the label half carries the gain, so the remaining question on this stage is whether more label weight
+helps further. Arm: `--objective direct` (labels only, P3 row weights), otherwise exactly Result D's 6-epoch recipe
+and A fine-tune, seeds 0-2, fresh from the incumbent. Gate to replace the 6-epoch mixed stage as the proposal: mean
+post-fine-tune B at least +0.0005 above the 6-epoch mixed arm, all three seeds above it, and mean holdout P3 not
+below it. Otherwise the mixed stage stays and this question closes. Prediction: within +-0.0005 of mixed (central
+-0.0002), so the gate fails. Script: `runs/arch_v2_20261031/scripts/direct_check.sh`; the first memory cap is
+40 GB for three 6-epoch fits (about 10 GB each with the known buffer leak).
