@@ -58,3 +58,16 @@ screen fails. A pass would be the first architecture gain since the GRU baseline
   and step-by-step cores agree to 1.4e-6 over 1,000 rows on this machine (torch 2.14.1).
 
 Runner: `runs/arch_v2_20261031/` (logs, `status.log`), launched as the systemd unit `connectome-arch-screen`.
+
+## Addendum (18:20 UTC, before any screen result): a third GRU layer
+
+The audit's second package (`Connectome_Architecture_Lab_Untrained.zip`) ranks GRU128 x 3 as the cheapest
+untested architecture: no three-layer target model exists in `runs/` (the three-layer result in the record was
+the mask classifier). `gru128x3_ens6_e6` is `gru128_ens6_e6` with `--layers 3` and nothing else: seed 0, ENS6
+alpha 1, lr 2e-3, 6 epochs, batch 128, chunk 1000, P3 row weights, 326,274 parameters against 227,202. Training
+is deterministic here, so `gru128_ens6_e6` (B 0.68236, train holdout P3 0.67076) is its matched two-layer arm.
+
+Gate (the lab's primary comparison, depth 3 against depth 2 at alpha 1): B +0.0010 or more, A-unlinked B
++0.0005 or more, train holdout P3 no worse than -0.0005; deployable only within the CPU budget (the lab projects
+37-41 scorer minutes). A pass earns seeds 1 and 2. Prediction: B 0.6820-0.6835 (central 0.6827), so the gate
+fails; depth behaved like width so far (GRU192 and GRU256 students of ENS6 added nothing, `NOTES.md:790`).
