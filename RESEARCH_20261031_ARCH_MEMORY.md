@@ -244,3 +244,49 @@ Reported for both: B, A-unlinked B, B all rows, holdout P3, per-target, and the 
 incumbent and 6-epoch arms. Predictions: 12-epoch mean +0.0013 (range +0.0005 to +0.0020), so the gate more likely
 fails than passes; teacher-only +0.0002 (range -0.0003 to +0.0006), i.e. the label half carries most of the gain.
 Script: `runs/arch_v2_20261031/scripts/length_check.sh`.
+
+## Result E (22:20 UTC): longer is worse; the label half carries the gain
+
+`runs/arch_v2_20261031/length_compare.json` (`scripts/length_compare.py`). Post-fine-tune B (true mask) per seed 0 / 1 / 2:
+
+| Arm | B | Mean delta vs incumbent: B / A-unlinked / holdout P3 | Mean delta vs 6-epoch: B / holdout |
+|---|---|---|---|
+| Incumbent + A fine-tune | 0.68377 / 0.68314 / 0.68318 | | |
+| 6-epoch mixed (Result D) | 0.68411 / 0.68449 / 0.68454 | +0.00102 / +0.00102 / +0.00146 | |
+| 12-epoch mixed | 0.68255 / 0.68299 / 0.68306 | -0.00049 / -0.00066 / +0.00062 | -0.00151 / -0.00084 |
+| 6-epoch teacher-only | 0.68396 / 0.68334 / 0.68323 | +0.00014 / +0.00015 / +0.00023 | -0.00087 / -0.00123 |
+
+**12-epoch gate fails**: every seed is below its incumbent (-0.00122, -0.00015, -0.00012) and 0.0015 below the 6-epoch
+arm on all three seeds. Before the fine-tune it is already lower (B 0.67966 / 0.68144 / 0.67995 against 0.68268 /
+0.68332 / 0.68283 at 6 epochs), so the extra epochs overfit the train split, as the GRU256 continuation did. Length
+beyond 6 epochs is closed; the 6-epoch stage stays the proposal. The prediction (+0.0013) missed high by 0.0018.
+**Teacher-only** gains +0.00014 (prediction +0.0002, inside its range): more distillation epochs alone add almost
+nothing, so the half-label target carries most of Result D's gain.
+
+Read together, 0, 2, 6 and 12 epochs give about 0, +0.0003, +0.0010 and -0.0005 after the fine-tune. The 6-epoch point
+was picked by a pre-registered recipe, not by this curve, but the curve says the gain depends on length and could sit
+on either side of an optimum the private set does not share.
+
+Deviation. The 12-epoch fits stalled from about 20:02 to 21:55 UTC: `connectome.data.Prefetcher` never returns the
+last one or two pinned batch buffers of an epoch to its pool, so every epoch maps new 1.09 GB buffers; three
+12-epoch processes filled the job's 40 GB memory cap and the kernel thrashed. The cap was raised to 66 GB on the
+live unit and the fits resumed; buffer bookkeeping does not touch the arithmetic, so the results are unaffected.
+The leak predates tonight (every run that uses `reuse=True` has it) and is not yet fixed.
+
+## Candidates built, not submitted (22:18 UTC)
+
+The 6-epoch continuation of each production seed, converted to the production format
+(`runs/cont6_build_20261031/convert.py`; the converted seed-2 base reproduces its pilot score exactly, B 0.68283 /
+holdout 0.67393 with `scripts/holdout_eval.py`), then the production all-valid fine-tune with that seed's exact
+arguments (warm-up 0.10 for seed 0, 0.03 for seeds 1 and 2), export, FP32 parity and packing
+(`runs/cont6_build_20261031/build.sh`). Same GRU128 engine as `gru128_ens6_ftall` (public scoring 24m51s-25m41s).
+
+| Candidate | Parity max error | Zip | SHA256 |
+|---|---:|---:|---|
+| `gru128_ens6_cont6_ftall_s0` | 1.997e-06 | 857,364 B | `c44a772f84ebe317a3a20566949aac0c8cfd7b9d34b7113ef8ddd7e92bb6927d` |
+| `gru128_ens6_cont6_ftall_s1` | 2.325e-06 | 857,134 B | `1b9161f702c6db9510422287b80cf11c881f162773e88058412004594b6e473e` |
+| `gru128_ens6_cont6_ftall_s2` | 2.801e-06 | 857,246 B | `e5da011b61af226e5d102b696d87fc7821e1214cc0a37b142259796698279e48` |
+
+Each pairs with the public score of the same production seed (0.66404 / 0.66403 / 0.66442). A first build attempt
+ran beside the 12-epoch fits and two of its fine-tunes died of CUDA OOM; it was discarded and rerun once the card was
+free (`status_attempt1_oom.log`). Nothing was uploaded.

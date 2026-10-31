@@ -1344,6 +1344,12 @@ was checked on our data and its designs trained here; code vendored in `audit/gp
   +0.00136 on seeds 0-2 (mean +0.00102; A-unlinked +0.00102; train holdout P3 +0.00146). Its pre-registered gate
   (mean +0.0005, all seeds positive) passes; prediction was +0.0002. Same GRU128, so scorer time is unchanged.
   tfS as a seventh ENS6 member adds +0.00003 (GRU256 +0.00045), so a longer tfS is closed.
+- Follow-up (pre-registered): 12 epochs instead of 6 is worse on every seed (B -0.00151 vs 6 epochs, -0.00049 vs the
+  incumbent), and a teacher-only 6 epochs adds +0.00014, so the label half carries the gain and length beyond 6 is
+  closed. Its 2-epoch cousin scored nothing on public (`gru128_ens6_trlab_ftall`, 0.66405). Built, parity-checked,
+  not submitted: `submissions/gru128_ens6_cont6_ftall_s{0,1,2}.zip` (hashes in `RESEARCH_20261031_ARCH_MEMORY.md`).
+- Tooling bug found: `connectome.data.Prefetcher` leaks the last pinned batch buffers of every epoch (about 1-2 GB per
+  epoch per process); long runs fill memory. Not fixed yet.
 
 ## Submission plan, 2026-10-30 UTC (no qualified upload)
 
