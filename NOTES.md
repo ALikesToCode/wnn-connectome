@@ -1302,6 +1302,26 @@ faster kernels, low rank and int8/BF16 engines have nothing to deploy.
   rather than assuming the latter must win; seed soups of fine-tunes from one base cost nothing at inference
   (tools/soup.py). See RESEARCH.md for the extended source list and untried directions.
 
+## Large models and fine-tuned LLMs, 2026-10-31 UTC (running; pre-registered)
+
+Question: does size, or LLM pretraining, reach first-place level (train-only B >= 0.692)? Protocol, gates and
+predictions: `RESEARCH_20261031_SCALE_LLM.md`. Running unattended:
+- Arm A (`connectome-scale-ladder` systemd unit): causal attention stacks tfS 11.6M (4 epochs), tfL 218.7M
+  (2 epochs), tfM ~53M (3 epochs) on all 204M fitting rows, LA16ENS target, batch 32, about 15 GPU-hours.
+  Sliding-window attention now runs through FlexAttention on CUDA (the masked SDPA ran out of 24 GB).
+- Arm C (`connectome-after-tfl`): after tfL is scored, Gemma 4 E2B with LoRA on the production features,
+  3,500 steps of 8 x 2,048-row windows (~21% of one pass), then tfM.
+- Arm B (`connectome-gemini-eval`): Gemini 3.5 Flash-Lite supervised tuning on Vertex AI (free-trial project,
+  35,000 text rows, 73.2M billable tokens, ~$220), then scoring on 5,000 matched valid-B rows. Local controls on
+  the same inputs: ENS6 **0.67892**, MLP 0.62798, ridge 0.60883 (`runs/gemini_sft_20261031/local_controls.json`).
+
+Discord, 31 Oct (read-only; `runs/discord_recon_20261031/notes.md`): top-24 at 02:29 UTC led by
+G_alzi-Research 0.6758 (about 7 submissions; "bitter lesson", "never used their gru", no EMAs or hand
+features), Mech_Korolya_Artura 0.6747, Order_of_the_Orb 0.6745 (delegates decisions to Opus/Sol), Gargantua
+0.6742 (apparent ZaytsevIlya + vostankovich merge). Organisers: the split is a plain time split (train, valid,
+public test, gap, private test); ensembles and distillation are explicitly allowed; public write-ups are not
+permitted even after the end; runtime varies, about one run in seven is 10-30% slower.
+
 ## Submission plan, 2026-10-30 UTC (no qualified upload)
 
 At 00:31 UTC, the page confirms **0/5 today**, 23 total, zero active, rank
