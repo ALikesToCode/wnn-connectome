@@ -24,6 +24,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from connectome import gemma_checkpoint
 from connectome.data import Split, T, holdout_split
 from connectome.metric import score
 from connectome.model import ModelConfig, SeqModel
@@ -130,7 +131,10 @@ def main():
     ap.add_argument("--eval-batch", type=int, default=16)
     ap.add_argument("--eval-limit", type=int, default=0, help="score only the first N sequences of each set (smoke test)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--resume-every", type=int, default=0, help="save full adapter training state every N steps")
     args = ap.parse_args()
+    if args.resume_every < 0:
+        ap.error("--resume-every must be nonnegative")
     torch.manual_seed(args.seed)
     rng = np.random.default_rng(args.seed)
     device = torch.device("cuda")
@@ -154,7 +158,9 @@ def main():
     fd = os.open(train.Xa.mm.filename, os.O_RDONLY)
     log = open(out / "log.jsonl", "a")  # noqa: SIM115 - appended for the whole run
     t0, run_loss = time.time(), 0.0
-    for step in range(args.steps):
+    resume = out / "resume.pt"
+    start = gemma_checkpoint.restore(resume, model, opt, rng, vars(args)) if args.resume_every and resume.exists() else 0
+    for step in range(start, args.steps):
         frac = step / args.steps
         scale = min(1.0, frac / args.warmup) if frac < args.warmup else 0.5 * (1 + math.cos(math.pi * frac))
         for g, lr in zip(opt.param_groups, base):
@@ -175,6 +181,8 @@ def main():
         loss.backward()
         torch.nn.utils.clip_grad_norm_(lora + io, 1.0)
         opt.step()
+        if args.resume_every and ((step + 1) % args.resume_every == 0 or step + 1 == args.steps):
+            gemma_checkpoint.save(resume, model, opt, rng, step + 1, vars(args))
         run_loss += loss.item()
         if step % 200 == 199:
             os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
