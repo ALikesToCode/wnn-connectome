@@ -63,6 +63,22 @@ def test_sliding_attention_sees_only_its_window():
     assert moved[15:].max() == 0
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="FlexAttention path is CUDA only")
+@pytest.mark.parametrize("L,W,seen", [(256, 256, 0), (256, 256, 256), (200, 256, 90), (128, 64, 64)])
+def test_cuda_window_attention_matches_the_masked_sdpa(L, W, seen):
+    from connectome.hybrid import window_attention_cuda
+
+    g = torch.Generator().manual_seed(L + W + seen)
+    q, k, v = (torch.randn(2, 3, n, 16, generator=g).cuda() for n in (L, W + L, W + L))
+    pos = torch.arange(W + L, device="cuda")
+    qi, kj = pos[W:, None], pos[None, :]
+    valid = (kj <= qi) & (qi - kj < W) & (kj >= W - seen)
+    ref = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=valid)
+    out = window_attention_cuda(q, k, v, W, seen)
+    rows = valid.any(-1)  # rows with no visible key are undefined in both kernels
+    assert torch.allclose(out[:, :, rows], ref[:, :, rows], atol=2e-5, rtol=1e-4)
+
+
 def test_gradients_are_finite_and_patterns_are_validated():
     model = stack().train()
     y, _ = model(torch.randn(2, 40, 20))

@@ -169,6 +169,32 @@ class GatedDelta(nn.Module):
         return self.out(o.to(x.dtype) * F.silu(self.gate(x))), (tail, mem)
 
 
+_FLEX = {}
+
+
+def window_attention_cuda(q, k, v, window: int, seen: int):
+    """The sliding-window mask of SlidingAttention through compiled FlexAttention (RESEARCH_20261031_SCALE_LLM.md).
+
+    The SDPA path with a boolean mask over mixed-precision inputs falls back to the math kernel, which stores
+    every (L x (W + L)) score matrix: a 218M-parameter stack ran out of 24 GB at batch 32. FlexAttention skips
+    fully masked blocks and never materialises scores. Inputs run in the autocast dtype, output in q's dtype.
+    """
+    from torch.nn.attention.flex_attention import create_block_mask, flex_attention
+
+    if "fn" not in _FLEX:
+        _FLEX["fn"] = torch.compile(flex_attention, dynamic=False)
+    L, W = q.shape[2], window
+    key = (L, W, seen, q.device)
+    if key not in _FLEX:
+        def mask(b, h, qi, kj):
+            qi = qi + W
+            return (kj <= qi) & (qi - kj < W) & (kj >= W - seen)
+        _FLEX[key] = create_block_mask(mask, None, None, L, W + L, device=q.device)
+    dt = torch.get_autocast_dtype("cuda") if torch.is_autocast_enabled("cuda") else q.dtype
+    out = _FLEX["fn"](q.to(dt), k.to(dt), v.to(dt), block_mask=_FLEX[key])
+    return out.to(q.dtype)
+
+
 class SlidingAttention(nn.Module):
     n_state = 3
 
@@ -193,9 +219,13 @@ class SlidingAttention(nn.Module):
         q, k, v = (t.reshape(B, L, self.h, self.dh).transpose(1, 2) for t in self.qkv(x).chunk(3, -1))
         k_all, v_all = torch.cat([kc, self.kn(k)], 2), torch.cat([vc, v], 2)
         pos = torch.arange(W + L, device=x.device)
-        qi, kj = pos[W:, None], pos[None, :]
-        valid = (kj <= qi) & (qi - kj < W) & (kj >= W - seen.long())
-        att = F.scaled_dot_product_attention(rope(self.qn(q), pos[W:]), rope(k_all, pos), v_all, attn_mask=valid)
+        qr, kr = rope(self.qn(q), pos[W:]), rope(k_all, pos)
+        if x.is_cuda:
+            att = window_attention_cuda(qr, kr, v_all, W, int(seen.item()))
+        else:
+            qi, kj = pos[W:, None], pos[None, :]
+            valid = (kj <= qi) & (qi - kj < W) & (kj >= W - seen.long())
+            att = F.scaled_dot_product_attention(qr, kr, v_all, attn_mask=valid)
         att = att * torch.sigmoid(self.gate(x)).transpose(1, 2)[..., None]
         y = self.out(att.transpose(1, 2).reshape(B, L, -1))
         return y, (k_all[:, :, -W:], v_all[:, :, -W:], (seen + L).clamp(max=W))
