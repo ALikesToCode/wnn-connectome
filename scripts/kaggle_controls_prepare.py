@@ -35,7 +35,7 @@ def prepare(root: Path, data: Path, output: Path, owner: str) -> dict:
                 "competition terms apply; no permission to redistribute is granted."}
     (dataset / "dataset-metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     (kernel / "kernel.py").write_text((root / "scripts/kaggle_controls_entry.py").read_text())
-    metadata = {"id": f"{owner}/{slug}", "title": "Connectome Gemini Controls Private 20261031",
+    metadata = {"id": f"{owner}/connectome-gemini-controls-cpu-20261031", "title": "Connectome Gemini Controls CPU 20261031",
                 "code_file": "kernel.py", "language": "python", "kernel_type": "script", "is_private": True,
                 "enable_gpu": False, "enable_internet": False, "dataset_sources": [f"{owner}/{slug}"],
                 "competition_sources": [], "kernel_sources": []}

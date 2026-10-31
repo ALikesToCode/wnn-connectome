@@ -19,6 +19,9 @@ def test_controls_bundle_is_private_cpu_only_and_reuses_saved_inputs(tmp_path, m
     monkeypatch.setattr(module.subprocess, "check_output", lambda *args, **kwargs: "abc123\n")
     result = prepare(root, data, output, "example")
     metadata = json.loads((output / "kernel/kernel-metadata.json").read_text())
+    dataset_metadata = json.loads((output / "dataset/dataset-metadata.json").read_text())
+    assert metadata["title"] != dataset_metadata["title"]
+    assert metadata["id"] == "example/connectome-gemini-controls-cpu-20261031"
     assert metadata["is_private"] and not metadata["enable_gpu"] and not metadata["enable_internet"]
     assert metadata["dataset_sources"] == [result["dataset"]]
     assert (output / "dataset/train.npz").stat().st_ino == (data / "train.npz").stat().st_ino
