@@ -1350,6 +1350,13 @@ needs adding and no pre-registered submission decision changed. The latest uploa
 queue remains empty, so **nothing was submitted**; all five slots remain available.
 Receipt: `runs/submission_checks/20261031_0008_scheduled_check.json`.
 
+Scheduled check, 2026-10-31 00:50 UTC: freshly loaded submission-page records for
+alikestocodes match all 23 logged filenames, outcomes, scores and durations.
+Rank **87/5613**, best **0.66442**, **0/5 today**, **zero active**. No new result
+needs recording or changes a pre-registered decision. The latest upload queue is
+still empty, so **nothing was submitted**. Receipt:
+`runs/submission_checks/20261031_0050_scheduled_check.json`.
+
 Experiment outcome, 2026-10-30 05:17 UTC: the fixed joint recurrent-attention
 screen completed all three seed-0 fits and one held-out evaluation. P3 research
 holdout scores: attention **0.674985**, current-state branch **0.675364**,
