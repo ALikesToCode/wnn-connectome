@@ -212,6 +212,12 @@ What it is: six more epochs at lr 3e-4 (cosine, 3% warm-up) on 0.5 ENS6 + 0.5 la
 production student's own weights; then the usual A fine-tune. Same GRU128, so scorer time and parity are
 unchanged. It does not say whether the extra epochs or the label half carries the gain.
 
+At the shipped schedule (22:37 UTC). The A-analog evidence above uses warm-up 0.1, while the seed 1 and 2 candidates
+are fine-tuned at 0.03 to match their production seeds. Rerun at 0.03 (`runs/arch_v2_*_ftAw003_s{1,2}`,
+`runs/arch_v2_20261031/w003_compare.json`): continuation B 0.68443 / 0.68463 against incumbent 0.68308 / 0.68325,
+delta +0.00135 / +0.00139 (A-unlinked +0.00144 / +0.00141, holdout +0.00157 / +0.00184), the same as at 0.1. The
+screens below therefore hold at the schedule that was built.
+
 Precedent that limits what this means for the leaderboard: the same stage at 2 epochs (`event_control_s0`, then
 `ftA_trlab_s0`) gained B +0.0003 and holdout +0.0010 locally (`NOTES.md:920-923`), was submitted as
 `gru128_ens6_trlab_ftall` and scored 0.66405 public against 0.66404 / 0.66403 / 0.66442 for the plain recipe
