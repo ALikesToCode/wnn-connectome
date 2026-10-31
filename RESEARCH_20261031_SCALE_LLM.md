@@ -69,6 +69,27 @@ fine-tuned on the same target, against the same architecture from random initial
 and budget are fixed in an addendum before it runs. The rules allow public pretrained models without external
 market data; whether a web-text LLM qualifies is unconfirmed, which does not matter for a measurement.
 
+### Addendum, arm C specification (fixed before fitting)
+
+`scripts/gemma_backbone.py`: Gemma 4 E2B base (`unsloth/gemma-4-E2B`, the ungated mirror of the Google release),
+text decoder only (35 layers, width 1536, 512-row sliding attention with periodic global layers). The checkpoint
+is multimodal, so it loads through `Gemma4ForConditionalGeneration` and keeps `model.language_model`; a check
+confirmed decoder tensors equal the checkpoint (loading through `Gemma4ForCausalLM` silently initialised them at
+random). Inputs: the production 224 features standardised as SeqModel, Linear(224 -> 1536) as input embeddings;
+token and per-layer token embeddings are removed and the per-layer inputs use only the context projection. Zero-
+initialised linear head on both targets. LoRA rank 64 (alpha 64) on q/k/v/o/gate/up/down, 2e-4; input projection
+and head 1e-3; AdamW without decay, 3% warm-up then cosine, gradient clip 1.0, bf16 autocast, activation
+checkpointing. Loss: train.weighted_mse with P3 row weights and the LA16ENS target on rows 512-2,047 of random
+2,048-row windows from the 10,207 fitting sequences. 3,500 steps of 8 windows (about 57M tokens, 43M supervised
+rows, about 21% of one pass), measured at about 1,000 tokens/s while sharing the GPU (16 s per step), so the
+budget is set by time rather than data. Evaluation slides 2,048-row windows with stride 1,536 over all of valid B
+and the 400-sequence holdout. It runs after tfL and before tfM.
+
+The data budget is smaller than arm A's, so the reference is the measured GRU data-scaling curve (2,500 sequences
+B 0.66187; 5,000 B 0.67241; ~9,500 B 0.67511). Gate for arm C: B >= 0.68528 means a pretrained LLM backbone
+helps even at a fifth of the data; below 0.6750 at this budget it is not a path within the competition window.
+Prediction: B 0.670-0.680.
+
 ## Gates (fixed before any result)
 
 - **Win-level**: any arm reaches B >= 0.692 (train-only). Then distilling that model into the CPU budget becomes
