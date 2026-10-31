@@ -140,3 +140,36 @@ threshold; it does not change the verdict, since neither arm passes the main gat
 Side observation, one seed, not a gate: six more epochs on 0.5 ENS6 + 0.5 label at lr 3e-4 lift the incumbent
 by B +0.00032 before and +0.00034 after the A fine-tune, inside the seed spread of the ENS6 students (0.68169-
 0.68236).
+
+## Result C (19:22 UTC): block L and the latent filter also add nothing
+
+Block L, memory branch on the LA16ENS target, train-only continuations from `gru128_la16ens_e6` (B 0.68167)
+(`runs/arch_v2_la16ens_*_s0/evaluation`):
+
+| Arm | B | t0 / t1 | A-unlinked B | B all rows | Train holdout P3 |
+|---|---:|---:|---:|---:|---:|
+| BASE | 0.68161 | 0.67815 / 0.68507 | 0.68659 | 0.52073 | 0.67091 |
+| UNSIGNED | 0.68162 | 0.67819 / 0.68504 | 0.68658 | 0.52080 | 0.67083 |
+| SIGNED | 0.68163 | 0.67821 / 0.68505 | 0.68659 | 0.52079 | 0.67084 |
+
+Memory minus BASE: B +0.00001 and +0.00002, A-unlinked -0.00001 and 0.00000. The gate (+0.0010) fails; the
+prediction (+0.0004) missed low. Where the GRU cannot copy its teacher the branch still finds nothing to add,
+and six more LA16ENS epochs leave even BASE at its starting score.
+
+Latent filter on the frozen `gru128_ens6_e6`, 37,800 updates per arm (`runs/latent_*_a05_s0`,
+`runs/arch_v2_20261031/latent_*_eval.json`):
+
+| Arm | B | t0 / t1 | A-unlinked B | B all rows | Train holdout P3 | Learned gate (t0, t1) |
+|---|---:|---:|---:|---:|---:|---:|
+| Base, unchanged | 0.68236 | 0.67886 / 0.68586 | 0.68735 | 0.52069 | 0.67076 | 0, 0 |
+| Price-event prior | 0.68248 | 0.67919 / 0.68577 | 0.68736 | 0.52156 | 0.67168 | -0.063, -0.059 |
+| Row-clock control | 0.68258 | 0.67919 / 0.68597 | 0.68748 | 0.52144 | 0.67178 | -0.053, -0.052 |
+
+Price arm against the base: B +0.00012, A-unlinked +0.00001; the gate (+0.0010) fails, and the event clock
+scores 0.00010 below its row-clock control, so the event mechanism has no support. Both gates went negative:
+the adapter learned to pull predictions slightly away from its belief, a small shrinkage rather than a filter.
+The prediction (within +-0.0005) held.
+
+Tonight's verdict across four designs (matrix memory on two objectives, a third GRU layer, the latent filter):
+every candidate lands within 0.0003 of its matched control. With tfS, the hybrid, GRU256, the TCN, minGRU,
+LSTM and local attention before them, architecture is not where the gap to first place lies on these inputs.
