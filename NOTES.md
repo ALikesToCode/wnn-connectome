@@ -1348,6 +1348,7 @@ was checked on our data and its designs trained here; code vendored in `audit/gp
   incumbent), and a teacher-only 6 epochs adds +0.00014, so the label half carries the gain and length beyond 6 is
   closed. Its 2-epoch cousin scored nothing on public (`gru128_ens6_trlab_ftall`, 0.66405). Built, parity-checked,
   not submitted: `submissions/gru128_ens6_cont6_ftall_s{0,1,2}.zip` (hashes in `RESEARCH_20261031_ARCH_MEMORY.md`).
+  They are in no submission plan; the scheduled checks must not upload them. Spending slots on them is the user's call.
 - Tooling bug found: `connectome.data.Prefetcher` leaks the last pinned batch buffers of every epoch (about 1-2 GB per
   epoch per process); long runs fill memory. Not fixed yet.
 
