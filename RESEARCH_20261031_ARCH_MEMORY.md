@@ -210,6 +210,13 @@ the vendored copy; `diff -r` finds them identical.
 
 What it is: six more epochs at lr 3e-4 (cosine, 3% warm-up) on 0.5 ENS6 + 0.5 label with P3 row weights, from the
 production student's own weights; then the usual A fine-tune. Same GRU128, so scorer time and parity are
-unchanged. It does not say whether the extra epochs or the label half carries the gain. As a production candidate
-it is the incumbent recipe with one extra stage, so the submission plan's qualification applies (A-only analog
-above 0.683760 and train-holdout change no worse than -0.000300): all three seeds clear both.
+unchanged. It does not say whether the extra epochs or the label half carries the gain.
+
+Precedent that limits what this means for the leaderboard: the same stage at 2 epochs (`event_control_s0`, then
+`ftA_trlab_s0`) gained B +0.0003 and holdout +0.0010 locally (`NOTES.md:920-923`), was submitted as
+`gru128_ens6_trlab_ftall` and scored 0.66405 public against 0.66404 / 0.66403 / 0.66442 for the plain recipe
+(`NOTES.md:1577-1594`). Six epochs triples the local gain and replicates on three seeds, but the 2-epoch stage
+transferred about nothing. The 29 October plan's replacement rule asks for a paired mean gain of at least 0.0015 over
+three matched seeds (`NOTES.md:1582-1585`); +0.00102 does not meet it. The newer plan's screens (A-only analog above
+0.683760, train-holdout change no worse than -0.000300) are cleared by all three seeds, so it is eligible to be
+proposed, not qualified to replace the recipe. Whether to spend a public slot on it is the user's decision.
