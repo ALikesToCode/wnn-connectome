@@ -171,5 +171,15 @@ the adapter learned to pull predictions slightly away from its belief, a small s
 The prediction (within +-0.0005) held.
 
 Tonight's verdict across four designs (matrix memory on two objectives, a third GRU layer, the latent filter):
-every candidate lands within 0.0003 of its matched control. With tfS, the hybrid, GRU256, the TCN, minGRU,
-LSTM and local attention before them, architecture is not where the gap to first place lies on these inputs.
+every candidate lands within 0.0003 of its matched control. None of these layers, nor the earlier tfS, hybrid,
+GRU256, TCN, minGRU, LSTM and local-attention models, beat a matched GRU on these inputs. That is a record of
+tested designs, not a proof that no causal architecture can do better.
+
+## Addendum (19:30 UTC, before running): is the continuation's +0.0003 real?
+
+The only positive signal tonight is BASE itself: six more epochs on 0.5 ENS6 + 0.5 label at lr 3e-4, then the A
+fine-tune, scored 0.68411 against 0.68377 for the incumbent with the same fine-tune (+0.00034, seed 0). Check on
+seeds 1 and 2 with the pilot driver, unchanged recipes: continuation of `gru128_ens6_e6_s{1,2}` (arm base,
+objective mixed, seed S) then its A fine-tune, against the incumbent `gru128_ens6_e6_s{1,2}` with the same A
+fine-tune. Gate: mean paired post-fine-tune B delta over seeds 0-2 at least +0.0005 with all three positive;
+otherwise the continuation is dropped as noise. Prediction: mean +0.0002, so a fail.
