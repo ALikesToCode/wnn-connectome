@@ -1,0 +1,2 @@
+tfL_la16ens_vertex train --rnn hybrid --layers 1 --hybrid-window 1000 --hybrid-mlp 3 --distill LA16ENS --distill-alpha 1.0 --row-weight 1.0 --p-name P3 --amp bf16 --seed 0 --batch 32 --hidden 1024 --d-in 1024 --hybrid ssssssssssssssss --hybrid-heads 16 --lr 3e-4 --epochs 2 --eval-batch 16
+gemma4e2b_la16ens_vertex gemma --steps 3500 --batch 8 --eval-batch 16

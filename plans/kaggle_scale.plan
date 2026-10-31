@@ -1,0 +1,4 @@
+# Same fitting rows and fixed recipes as RESEARCH_20261031_SCALE_LLM.md.
+# Fresh cloud names preserve the interrupted local run (which had no optimizer checkpoint).
+tfS_la16ens_kaggle train --rnn hybrid --layers 1 --hybrid-window 1000 --hybrid-mlp 3 --distill LA16ENS --distill-alpha 1.0 --row-weight 1.0 --p-name P3 --amp bf16 --seed 0 --batch 32 --hidden 384 --d-in 384 --hybrid ssssss --hybrid-heads 6 --lr 6e-4 --epochs 4 --eval-batch 32
+tfM_la16ens_kaggle train --rnn hybrid --layers 1 --hybrid-window 1000 --hybrid-mlp 3 --distill LA16ENS --distill-alpha 1.0 --row-weight 1.0 --p-name P3 --amp bf16 --seed 0 --batch 32 --hidden 640 --d-in 640 --hybrid ssssssssss --hybrid-heads 10 --lr 4e-4 --epochs 3 --eval-batch 16
