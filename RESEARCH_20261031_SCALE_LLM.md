@@ -152,3 +152,27 @@ neither reaches 0.692. Decisions: if either passes "scale helps", it becomes a c
 with ENS6) for a GRU128/192 student tested on B and holdout. If only the GRU256 continuation gains, length, not
 attention, is the lever, and the deployable student is retrained longer. If both end within 0.001 of where they
 started, size and length are closed as levers at this data size.
+
+### Result 1 (2026-10-31): the GRU256 continuation overfits; more epochs are not a lever
+
+`gru256_la16ens_c6` ran its six epochs alongside tfS on the same GPU. Start: `gru256_la16ens_e6`, B 0.68328,
+trainer hold_all 0.46234, holdout P3 0.67061, train loss 0.2613.
+
+| Epoch | Train loss | B | Trainer hold_all |
+|---:|---:|---:|---:|
+| 1 | 0.27027 | 0.68116 | 0.46077 |
+| 2 | 0.26797 | 0.68173 | 0.45918 |
+| 3 | 0.26100 | 0.68177 | 0.46014 |
+| 4 | 0.25234 | 0.68192 | 0.45781 |
+| 5 | 0.24379 | 0.68120 | 0.45783 |
+| 6 | 0.23833 | **0.68071** | 0.45700 |
+
+`holdout_eval` on the final checkpoint: B 0.68071, holdout P3 **0.66489**. Against the start: B -0.00257,
+hold_all -0.00534, holdout P3 -0.00572, while the training loss fell by 0.023. The restart at lr 1e-3 cost about
+0.002 B in its first epoch, and annealing to zero never recovered it: the model kept fitting its training
+sequences better and every held-out measure fell. Six epochs had already reached this model's best
+generalization on the LA16ENS target.
+
+Gate "scale helps" (B >= 0.68528 with holdout >= 0.67061): fails. The prediction (0.6833-0.6850) was wrong in
+direction: more training on the same target lowers both B and holdout. Length is closed for GRU256; the
+size question waits for tfS.
