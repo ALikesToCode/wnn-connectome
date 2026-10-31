@@ -211,7 +211,7 @@ moved -0.00257 and tfS +0.00220. Neither decision path of this addendum triggers
 the GRU256 continuation did not gain, so it yields no new teacher and no longer student run. The parent's "scale
 ruled out at this budget" gate needs tfL, which never ran: above 11.6M parameters the size question stays open.
 
-### Addendum 2 (2026-10-31 19:55 UTC, pre-registered): is tfS a useful seventh teacher member?
+### Addendum 2 (2026-10-31 19:33 UTC, pre-registered; commit bc59623): is tfS a useful seventh teacher member?
 
 Result 2 left "a longer tfS" open, but tfS reaches a submission only through a teacher, and the GRU teachers
 correlate 0.995-0.999 with each other. Before spending GPU hours on more tfS epochs, one diagnostic decides

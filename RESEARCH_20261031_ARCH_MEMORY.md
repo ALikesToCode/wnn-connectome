@@ -176,7 +176,7 @@ every candidate lands within 0.0003 of its matched control. None of these layers
 GRU256, TCN, minGRU, LSTM and local-attention models, beat a matched GRU on these inputs. That is a record of
 tested designs, not a proof that no causal architecture can do better.
 
-## Addendum (19:30 UTC, before running): is the continuation's +0.0003 real?
+## Addendum (19:26 UTC, committed as 6e4293b before the runs started): is the continuation's +0.0003 real?
 
 The only positive signal tonight is BASE itself: six more epochs on 0.5 ENS6 + 0.5 label at lr 3e-4, then the A
 fine-tune, scored 0.68411 against 0.68377 for the incumbent with the same fine-tune (+0.00034, seed 0). Check on
@@ -217,6 +217,30 @@ Precedent that limits what this means for the leaderboard: the same stage at 2 e
 `gru128_ens6_trlab_ftall` and scored 0.66405 public against 0.66404 / 0.66403 / 0.66442 for the plain recipe
 (`NOTES.md:1577-1594`). Six epochs triples the local gain and replicates on three seeds, but the 2-epoch stage
 transferred about nothing. The 29 October plan's replacement rule asks for a paired mean gain of at least 0.0015 over
-three matched seeds (`NOTES.md:1582-1585`); +0.00102 does not meet it. The newer plan's screens (A-only analog above
+three matched seeds (`NOTES.md:1582-1585`). It is anchored to the public range over seeds, so it may mean a public
+paired gain: read on local B, +0.00102 falls short; read on public, it has not been measured. The newer plan's screens (A-only analog above
 0.683760, train-holdout change no worse than -0.000300) are cleared by all three seeds, so it is eligible to be
 proposed, not qualified to replace the recipe. Whether to spend a public slot on it is the user's decision.
+
+## Addendum E (19:50 UTC, before running): does length carry the continuation to the replacement bar?
+
+Amendment note. `RESEARCH_20261031_SCALE_LLM.md` Addendum 2 ends "no further GPU run is started tonight". That
+sentence was written before Result D and closes the tfS route only. The runs below follow a different result,
+whose 19:26 addendum gave no pass path.
+
+Two arms, seeds 0-2, fresh from the incumbent (`runs/gru128_ens6_e6/last.pt` for seed 0,
+`runs/gru128_ens6_e6_s{1,2}/last.pt`), same driver, batch, lr 3e-4, chunk, P3 row weights and holdout chains as
+Result D, each followed by the identical A fine-tune (4 epochs, batch 64, lr 3e-4, warm-up 0.1):
+
+1. **12-epoch mixed** (`--objective mixed --epochs 12`, one cosine schedule with 3% warm-up, not a restart of the
+   6-epoch checkpoint). Gate: paired mean post-fine-tune B gain over incumbent + A fine-tune (Result D's controls) at
+   least **+0.0015**, all three seeds positive, and mean train-holdout P3 change at least 0. Pass: it replaces the
+   6-epoch stage as the proposed candidate. Fail: the 6-epoch stage stays the proposal, and length beyond 6 epochs
+   is closed.
+2. **6-epoch teacher-only** (`--objective teacher`): an explanatory control that separates more distillation
+   epochs from the label half. It is not a submission candidate whatever it scores.
+
+Reported for both: B, A-unlinked B, B all rows, holdout P3, per-target, and the paired deltas against Result D's
+incumbent and 6-epoch arms. Predictions: 12-epoch mean +0.0013 (range +0.0005 to +0.0020), so the gate more likely
+fails than passes; teacher-only +0.0002 (range -0.0003 to +0.0006), i.e. the label half carries most of the gain.
+Script: `runs/arch_v2_20261031/scripts/length_check.sh`.
