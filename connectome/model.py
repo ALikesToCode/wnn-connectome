@@ -58,6 +58,8 @@ class ModelConfig:
     extra: dict = field(default_factory=dict)
 
     def __post_init__(self):
+        if self.extra.get("in_squash", "") not in IN_SQUASH:
+            raise ValueError(f"in_squash must be one of {sorted(IN_SQUASH)}")
         validate_boundary_norm(self)
         validate_causal_scale(self)
         validate_min_gru_tau(self.rnn, self.extra.get("min_gru_tau_max", 0))
@@ -108,6 +110,19 @@ class ModelConfig:
         d = json.loads(s)
         d["ema_alphas"] = tuple(d.get("ema_alphas", ()))
         return cls(**d)
+
+
+IN_SQUASH = ("", "asinh", "clip8")
+
+
+def squash_inputs(u: torch.Tensor, mode: str) -> torch.Tensor:
+    """Bound standardized inputs: some columns reach hundreds of standard deviations
+    (runs/input_tails_20261031). asinh keeps sign and order and is near-identity for |u| < 1."""
+    if mode == "asinh":
+        return torch.asinh(u)
+    if mode == "clip8":
+        return u.clamp(-8.0, 8.0)
+    return u
 
 
 def act(name: str, x: torch.Tensor) -> torch.Tensor:
@@ -322,7 +337,7 @@ class SeqModel(nn.Module):
             fstate, scale_state = fstate[:2], fstate[2:]
         x_prev = fstate[0]
         f, fstate = self.features(x, fstate)
-        u = (f - self.feat_mean) / self.feat_std
+        u = squash_inputs((f - self.feat_mean) / self.feat_std, self.cfg.extra.get("in_squash", ""))
         raw_u = u
         drop = float(self.cfg.extra.get("dropout", 0.0)) if self.training else 0.0
         if self.cfg.d_in:

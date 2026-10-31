@@ -290,6 +290,8 @@ def main():
     ap.add_argument("--head-hidden", type=int, default=0)
     ap.add_argument("--no-diff", action="store_true")
     ap.add_argument("--dropout", type=float, default=0.0, help="dropout on each RNN layer input (training only)")
+    ap.add_argument("--in-squash", default="", choices=["", "asinh", "clip8"],
+                    help="bound the standardized inputs (asinh or clip to +-8) before the input layer")
     ap.add_argument("--aug-scale", type=float, default=0.0, help="per-sequence, per-feature multiplicative jitter (std)")
     ap.add_argument("--aug-shift", type=float, default=0.0, help="per-sequence, per-feature additive jitter (std)")
     ap.add_argument("--dens-drop", type=float, default=0.0,
@@ -535,7 +537,7 @@ def main():
         "ema_alphas": tuple(float(a) for a in args.ema.split(",") if a),
         "d_in": args.d_in, "in_act": args.in_act, "rnn": args.rnn, "hidden": args.hidden,
         "layers": args.layers, "residual": args.residual, "head_hidden": args.head_hidden,
-        "extra": {k: v for k, v in (("dropout", args.dropout), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
+        "extra": {k: v for k, v in (("dropout", args.dropout), ("in_squash", args.in_squash), ("aux", len(aux_offsets)), ("drop_cols", drop_cols),
                                  ("events", args.events), ("anchor", args.anchor), ("in_mlp", args.in_mlp),
                                  ("input_interaction", args.input_interaction), ("interaction_rank", args.interaction_rank),
                                  ("causal_scale", args.causal_scale),
