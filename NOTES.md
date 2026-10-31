@@ -1338,8 +1338,12 @@ was checked on our data and its designs trained here; code vendored in `audit/gp
   0.68236; the event-anchored latent filter +0.00012 vs the frozen base, and 0.00010 below its row-clock control.
   All four gates (+0.0010) fail. The audit's evaluator reproduces our incumbent exactly (B 0.68236).
 - Not run: the raw-event ring (projected 48-53 scorer minutes, too close to the 60-minute limit) and the
-  low-rank transition reserve. A two-seed check of the plain mixed-objective continuation (+0.00034 on seed 0)
-  is running (addendum 19:30 UTC).
+  low-rank transition reserve.
+- The one positive: the plain continuation (six more epochs of the production GRU128 on 0.5 ENS6 + 0.5 label at
+  lr 3e-4, then the usual A fine-tune) beats the incumbent with the same fine-tune by B +0.00035 / +0.00135 /
+  +0.00136 on seeds 0-2 (mean +0.00102; A-unlinked +0.00102; train holdout P3 +0.00146). Its pre-registered gate
+  (mean +0.0005, all seeds positive) passes; prediction was +0.0002. Same GRU128, so scorer time is unchanged.
+  tfS as a seventh ENS6 member adds +0.00003 (GRU256 +0.00045), so a longer tfS is closed.
 
 ## Submission plan, 2026-10-30 UTC (no qualified upload)
 
