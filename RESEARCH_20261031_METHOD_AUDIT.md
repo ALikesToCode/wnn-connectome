@@ -21,7 +21,7 @@ reachable with past data only, because another team reached it; none of the chec
 | Error split (`gru128_ens6_e6` on B) | t0 - t1 holds 90.5% of the target variance and 86% of t0's error variance; corr(t0, t1) = -0.81 | the error is mostly about direction | `scripts/error_sum_diff.py`, `runs/method_audit_20261031/error_sum_diff.txt` |
 | Lookahead ladder (B) | ENS6 0.68297; LA8 0.71541; LA16 0.74267; LA16ENS 0.74557; LA32 0.78146; LA64 0.83171 | most of the distance to 1 is future information | `scripts/lookahead_ladder.py`, `runs/method_audit_20261031/lookahead_ladder.txt` |
 | Six more epochs of GRU256 | B 0.68328 -> 0.68071; train holdout 0.67061 -> 0.66489 | overfits; closed | `RESEARCH_20261031_SCALE_LLM.md`, Result 1 |
-| tfS to its scheduled four epochs | B 0.67827 -> 0.68047 over epochs 3-4; train holdout P3 0.66991; B still rose in epoch 4 | below GRU256 (B 0.68328); gate fails; a longer tfS is untested | `RESEARCH_20261031_SCALE_LLM.md`, Result 2 |
+| tfS to its scheduled four epochs | B 0.67827 -> 0.68047 over epochs 3-4; train holdout P3 0.66991; B still rose in epoch 4 | below GRU256 (B 0.68328); gate fails; as a seventh ENS6 member it adds +0.00003, so a longer tfS is closed as a teacher route (Addendum 2) | `RESEARCH_20261031_SCALE_LLM.md`, Result 2 |
 | Independence of validation halves | B is a seeded random half (`connectome/train.py:67`), so recordings split into linked sequences can sit in both halves; gates since 29 October include an unlinked-B guard | known; the leak in earlier A-fitted results was never measured in one place | `NOTES.md:1160`, `RESEARCH_20261029_PUBLIC_FOLLOWUP.md` |
 | Public-score mapping | fitted on seven train-only submissions (r = 0.957); first place maps to about B 0.692 | an extrapolation from train-only points | `NOTES.md:1164` |
 
@@ -64,3 +64,9 @@ From the read-only Discord notes (`runs/discord_recon_20261031/notes.md`):
 
 Google Cloud still refuses GPU quota after the paid upgrade (`RESEARCH_20261031_CLOUD_MIGRATION.md`); work
 continues on the local GPU.
+
+## Addendum, 31 October evening
+
+The outside audit's defects, architecture designs and the continuation that came out of them are in
+`RESEARCH_20261031_AUDIT_CHECKS.md` and `RESEARCH_20261031_ARCH_MEMORY.md`; the state and open decisions are in
+`HANDOFF_20261101.md`.
