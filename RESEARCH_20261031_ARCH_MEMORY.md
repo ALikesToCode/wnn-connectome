@@ -184,3 +184,32 @@ seeds 1 and 2 with the pilot driver, unchanged recipes: continuation of `gru128_
 objective mixed, seed S) then its A fine-tune, against the incumbent `gru128_ens6_e6_s{1,2}` with the same A
 fine-tune. Gate: mean paired post-fine-tune B delta over seeds 0-2 at least +0.0005 with all three positive;
 otherwise the continuation is dropped as noise. Prediction: mean +0.0002, so a fail.
+
+## Result D (19:42 UTC): the continuation is real; it passes its gate on all three seeds
+
+Same driver and evaluator as the screen (`runs/arch_v2_{mixed_base,incumbent}_ftA_s{0,1,2}/evaluation`,
+`runs/arch_v2_20261031/scripts/cont_compare.py`). Post-fine-tune, mean of both targets on the true mask:
+
+| Seed | Continuation + A fine-tune: B / A-unlinked B / holdout P3 | Incumbent + A fine-tune | Delta B / unlinked / holdout |
+|---:|---|---|---|
+| 0 | 0.68411 / 0.68912 / 0.67196 | 0.68377 / 0.68886 / 0.67102 | +0.00035 / +0.00026 / +0.00094 |
+| 1 | 0.68449 / 0.68967 / 0.67274 | 0.68314 / 0.68824 / 0.67117 | +0.00135 / +0.00143 / +0.00157 |
+| 2 | 0.68454 / 0.68955 / 0.67387 | 0.68318 / 0.68817 / 0.67201 | +0.00136 / +0.00138 / +0.00186 |
+| mean | | | **+0.00102** / +0.00102 / +0.00146 |
+
+Gate (mean at least +0.0005, all three positive): **passes**. The prediction (mean +0.0002) missed low by 0.0008.
+The gain holds on A-unlinked B and on the train holdout, which no B-selected choice touched; t0 and t1 both rise
+on every seed. Before its fine-tune the continuation scores B 0.68268 / 0.68332 / 0.68283 (seeds 0-2).
+
+Deviations. The seed-2 incumbent fine-tune hit a CUDA out-of-memory error at start while another agent's image
+job held 9.8 GB of the card; it was rerun unchanged once the card was free (`incumbent_ftA_s2_retry1.log`). The
+seed-1 incumbent fine-tune logged a cuDNN workspace OOM fallback, so it was rerun alone: its valid and holdout
+prediction moments are byte-identical to the original (`runs/arch_v2_incumbent_ftA_s1_rerun`). No other run
+logged an allocator failure. Seed 0 ran against the downloaded copy of `probes/architecture`, seeds 1-2 against
+the vendored copy; `diff -r` finds them identical.
+
+What it is: six more epochs at lr 3e-4 (cosine, 3% warm-up) on 0.5 ENS6 + 0.5 label with P3 row weights, from the
+production student's own weights; then the usual A fine-tune. Same GRU128, so scorer time and parity are
+unchanged. It does not say whether the extra epochs or the label half carries the gain. As a production candidate
+it is the incumbent recipe with one extra stage, so the submission plan's qualification applies (A-only analog
+above 0.683760 and train-holdout change no worse than -0.000300): all three seeds clear both.

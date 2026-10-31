@@ -232,3 +232,10 @@ started tonight.
 
 Prediction: ENS6 + tfS +0.0003 (range 0 to +0.0008), ENS6 + GRU256 +0.0004; tfS-ENS6 correlation 0.97-0.98, below
 GRU256-ENS6. The gate fails on (1). Precedent: a TCN member added +0.0001 (`NOTES.md:109-112`).
+
+**Result (19:41 UTC): fails on (1); a longer tfS is closed as a teacher route.** `runs/tfS_member_20261031/result.json`.
+ENS6 alone: B 0.68297, A-unlinked B 0.68792 (937 / 826 sequences). ENS6 + tfS at w = 1/7: B 0.68300 (+0.00003),
+unlinked 0.68797 (+0.00005); at 0.25: 0.68294. ENS6 + GRU256 at 1/7: B 0.68342 (+0.00045), unlinked 0.68841
+(+0.00049); at 0.25: 0.68366. Correlation with ENS6 on B scored rows: tfS 0.99536, GRU256 0.99524, so the attention
+model is no more diverse than a GRU on this target, and a GRU256 member adds more than it. The prediction (+0.0003,
+correlation 0.97-0.98) was too optimistic on both. No further tfS training.
