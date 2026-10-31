@@ -71,3 +71,28 @@ Gate (the lab's primary comparison, depth 3 against depth 2 at alpha 1): B +0.00
 +0.0005 or more, train holdout P3 no worse than -0.0005; deployable only within the CPU budget (the lab projects
 37-41 scorer minutes). A pass earns seeds 1 and 2. Prediction: B 0.6820-0.6835 (central 0.6827), so the gate
 fails; depth behaved like width so far (GRU192 and GRU256 students of ENS6 added nothing, `NOTES.md:790`).
+
+## Result A (18:27 UTC): a third GRU layer adds nothing
+
+`gru128x3_ens6_e6` (`runs/gru128x3_ens6_e6/log.jsonl`, `runs/arch_v2_20261031/holdout.jsonl`): B **0.68195**,
+train holdout P3 0.67119, against the matched two-layer `gru128_ens6_e6` at 0.68236 and 0.67076. B -0.00041,
+holdout +0.00043. Per-epoch B 0.67812, 0.68001, 0.68140, 0.68203, 0.68189, 0.68195; final train loss 0.00204
+(two layers: 0.0018), so the extra layer fits the teacher no better. The gate (B +0.0010) fails and the
+prediction (0.6820-0.6835) missed just low. Seeds 1 and 2 do not run; depth is closed for the ENS6 student.
+
+## Addendum (18:35 UTC, before fitting): the event-anchored latent filter
+
+The lab's third design (`latent_filter/`, not vendored until it earns a result): a 6,088-parameter adapter on
+the frozen `gru128_ens6_e6`. It holds a target prior that refreshes only on i0 price events, four evidence slots
+(i0 non-price, i1, the anonymous columns, survival/context) that update on every row, and adds
+0.25 tanh(gate) x (belief - clip(p)) to the base prediction; the gate starts at zero, so the base is preserved.
+Two arms, the lab's bridge (`integration.py`) unchanged: price-event prior clock against a row clock (the matched
+control), alpha 0.5 (0.5 ENS6 + 0.5 label), loss weight |clip(y)| (P3 + 0.05), the 10,051 fitting sequences of
+the memory screen (holdout chains removed), batch 32, 6 epochs, AdamW 1e-3 without decay or schedule (the
+bridge's fixed settings), seed 0. A 40-update smoke ran 0.026 s per update with finite losses.
+
+Gate: price arm against the unchanged base, B +0.0010 or more and A-unlinked B +0.0005 or more, train holdout P3
+no worse than -0.0005, neither target worse; an event-mechanism claim also needs price - row +0.0005 or more.
+Evaluation: `latent_eval.py` (kept with the runs) replays all validation and the 400 holdout with the audit's
+metric code. Prediction: both arms within +-0.0005 of the base; the cap of 0.25 and the frozen base leave little
+room, and the event-clock GRUs of 28 October moved B by +0.00001.
