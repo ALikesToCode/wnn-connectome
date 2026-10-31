@@ -356,6 +356,7 @@ def main():
     ap.add_argument("--folds", type=int, default=0, help="cross-fitting: split train into this many folds")
     ap.add_argument("--fold", type=int, default=0, help="with --folds, leave this fold out of training")
     ap.add_argument("--eval-every", type=int, default=1)
+    ap.add_argument("--eval-batch", type=int, default=128, help="sequences per evaluation batch (memory only)")
     ap.add_argument("--eval-valid", type=int, default=0, help="valid sequences per epoch eval (0 = all)")
     ap.add_argument("--no-valid-eval", action="store_true", help="score only the train holdout, including at the final epoch")
     ap.add_argument("--amp", default="none", help="none | bf16 | fp16")
@@ -897,11 +898,11 @@ def main():
             for tag, m in [("", model)] + ([("ema_", ema_model)] if ema_model is not None else []):
                 if not args.no_valid_eval:
                     vidx = np.arange(valid.n) if not args.eval_valid else np.arange(args.eval_valid)
-                    rv = evaluate(m, valid, vidx, device, subsets={"B": VALID_B})
+                    rv = evaluate(m, valid, vidx, device, subsets={"B": VALID_B}, batch=args.eval_batch)
                     rec.update({f"{tag}valid_wp": rv["wp_mask"], f"{tag}valid_B": rv.get("wp_mask_B"), f"{tag}valid_all": rv["wp_all"],
                                 f"{tag}valid_B_all": rv.get("wp_all_B"),
                                 f"{tag}valid_t0": rv["t0_mask"], f"{tag}valid_t1": rv["t1_mask"]})
-                rh = evaluate(m, train, ho_idx, device)
+                rh = evaluate(m, train, ho_idx, device, batch=args.eval_batch)
                 rec[f"{tag}hold_all"] = rh["wp_all"]
             key = "hold_all" if args.no_valid_eval else ("valid_B" if args.train_on_valid == "A" else "valid_wp")
             score = (max(rec[key], rec.get("ema_" + key, -1)) if args.no_valid_eval

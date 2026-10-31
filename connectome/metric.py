@@ -90,10 +90,10 @@ def score(preds: np.ndarray, Y: np.ndarray, M: np.ndarray | None, block: int = 1
     return res
 
 
-def evaluate(model, split: Split, idx: np.ndarray, device, subsets: dict | None = None):
+def evaluate(model, split: Split, idx: np.ndarray, device, subsets: dict | None = None, batch: int = 128):
     """subsets: name -> sequence indices; suffix each subset's all-row and masked scores with its name."""
     idx = np.sort(idx)
-    preds, Y, M = predict_split(model, split, idx, device)
+    preds, Y, M = predict_split(model, split, idx, device, batch=batch)
     res = score(preds, Y, M if M.any() else None)
     for name, sub in (subsets or {}).items():
         sel = np.isin(idx, sub)

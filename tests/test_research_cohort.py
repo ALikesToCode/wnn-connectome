@@ -212,7 +212,7 @@ def synthetic_training(tmp_path, monkeypatch):
         observed["stats"].append((split.dir.name, ids.tolist()))
         fit_stats(model, split, ids, device)
     monkeypatch.setattr(train, "fit_feature_stats", stats)
-    def evaluate(model, split, ids, device, subsets=None):
+    def evaluate(model, split, ids, device, subsets=None, batch=128):
         observed["eval"].append((split.dir.name, ids.tolist(), subsets))
         return {"wp_all": 0., "wp_mask": .3, "wp_mask_B": .2,
                 "wp_all_B": .1, "t0_mask": .25, "t1_mask": .35}

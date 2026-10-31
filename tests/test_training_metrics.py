@@ -20,7 +20,7 @@ def test_epoch_log_keeps_b_all_row_score_without_optimizer_updates(tmp_path, mon
     def forbid_update(*args, **kwargs):
         raise AssertionError("logging fixture must not update the model")
 
-    def evaluate(model, split, idx, device, subsets=None):
+    def evaluate(model, split, idx, device, subsets=None, batch=128):
         if subsets is None:
             return {"wp_all": .1}
         assert subsets == {"B": [2]}

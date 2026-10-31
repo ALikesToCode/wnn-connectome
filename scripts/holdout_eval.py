@@ -32,6 +32,7 @@ def soft_wp(pred, y, p3):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("runs", nargs="+")
+    ap.add_argument("--batch", type=int, default=128, help="sequences per prediction batch (memory only)")
     args = ap.parse_args()
     dev = torch.device("cuda")
     train, valid = Split("train", "P3"), Split("valid", "P3")
@@ -40,8 +41,8 @@ def main():
     p3 = np.asarray(train.Pa.mm[hold], np.float32)
     for name in args.runs:
         model = load(name, dev)
-        pb, yb, mb = predict_split(model, valid, np.sort(VALID_B), dev)
-        ph, yh, _ = predict_split(model, train, hold, dev)
+        pb, yb, mb = predict_split(model, valid, np.sort(VALID_B), dev, batch=args.batch)
+        ph, yh, _ = predict_split(model, train, hold, dev, batch=args.batch)
         print(json.dumps({"run": name, "B": round(score(pb, yb, mb)["wp_mask"], 5),
                           "train_holdout_p3": soft_wp(ph, yh, p3)}), flush=True)
 

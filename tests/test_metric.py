@@ -44,7 +44,7 @@ def test_subset_all_rows_reveals_b_regression_hidden_by_a_improvement(monkeypatc
     after[2, WARMUP + 2:, 0] *= -1  # B changes only on unscored rows of target 0.
     results = []
     for prediction in (before, after):
-        monkeypatch.setattr(metric, "predict_split", lambda *args, p=prediction: (p, y, mask))
+        monkeypatch.setattr(metric, "predict_split", lambda *args, p=prediction, **kwargs: (p, y, mask))
         results.append(metric.evaluate(None, None, np.arange(3), "cpu", {"A": [0, 1], "B": [2]}))
     old, new = results
     assert new["wp_all"] > old["wp_all"]
@@ -64,7 +64,7 @@ def test_subset_without_scored_rows_keeps_all_row_metrics_and_legacy_nan(monkeyp
     prediction = .5 * y + rng.standard_normal(y.shape).astype(np.float32)
     mask = np.zeros(y.shape[:2], bool)
     mask[1, WARMUP:] = True
-    monkeypatch.setattr(metric, "predict_split", lambda *args: (prediction, y, mask))
+    monkeypatch.setattr(metric, "predict_split", lambda *args, **kwargs: (prediction, y, mask))
     result = metric.evaluate(None, None, np.array([9, 3]), "cpu", {"B": [3], "empty": [7]})
     assert np.isnan(result["wp_mask_B"])
     for key, value in reference(prediction[:1], y[:1], None).items():
