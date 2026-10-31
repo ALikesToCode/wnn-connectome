@@ -1,0 +1,11 @@
+{
+  "purpose": "Current top-of-leaderboard score for the research report",
+  "url": "https://wundernn.io/connectome/leaderboard",
+  "method": "T3 browser tab, logged in as alikestocodes; document.body.innerText after page load",
+  "attempts": [
+    {"checked_at_utc": "2026-10-31T03:18:43.052Z", "result": "Failed to fetch leaderboard at https://api.wundernn.io: 500"},
+    {"checked_at_utc": "2026-10-31T03:29:12.388Z", "result": "Failed to fetch leaderboard at https://api.wundernn.io: 500"}
+  ],
+  "fallback": "Last successful retrieval, 2026-10-29 11:01 UTC: first 0.67450, second 0.67444, third 0.67387 (RESEARCH_20261029_FIRST.md:9-10)",
+  "account_status_source": "runs/submission_checks/20261031_0141_scheduled_check.json (rank 87/5613, best 0.66442)"
+}

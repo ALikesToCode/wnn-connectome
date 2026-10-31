@@ -1,0 +1,244 @@
+{
+  "_about": "Numbers behind every figure in REPORT.md. Each dataset cites the repository record it was copied from. WP = mean of the two dataset-global weighted Pearson correlations. B = validation half B with the true scored mask. P3 holdout = train-holdout sequences weighted by the causal scored-mask model P3 (a proxy, not the organiser mask).",
+  "as_of_utc": "2026-10-31T03:29:12Z",
+  "public_submissions": {
+    "source": "NOTES.md:9-33 (leaderboard table), confirmed against the submission page at 2026-10-31 01:41 UTC (runs/submission_checks/20261031_0141_scheduled_check.json). Rows follow upload order as listed on the page (newest first there); lstm128_kd10 preceded gru128_rw2.",
+    "columns": ["date_utc", "name", "kind", "all_valid", "B", "public", "scoring_time"],
+    "rows": [
+      ["2026-10-25", "gru128_diff", "train-only", 0.67936, 0.67198, 0.64861, "25m46s"],
+      ["2026-10-25", "baseline_submission", "organisers", 0.61705, null, 0.59353, "25m41s"],
+      ["2026-10-25", "zero", "timing probe", null, null, 0.0, "2m52s"],
+      ["2026-10-25", "gru128_rw1", "train-only", 0.68083, 0.6733, 0.65376, "25m52s"],
+      ["2026-10-25", "ens_gru_rw1_lstm", "pair", 0.68376, null, 0.65578, "50m26s"],
+      ["2026-10-26", "lstm128_kd10", "train-only", 0.6851, 0.67791, 0.65578, "34m57s"],
+      ["2026-10-26", "gru128_rw2", "train-only", 0.6807, 0.67374, 0.65268, "25m41s"],
+      ["2026-10-26", "ens_gruP3_lstmPf", "pair", 0.68503, 0.67814, null, "61m57s timeout"],
+      ["2026-10-26", "ens_fin_rw1", "pair", null, null, null, "61m57s timeout"],
+      ["2026-10-26", "lstm128_kd12fin", "train+valid", null, null, 0.65659, "34m22s"],
+      ["2026-10-27", "lstm128_kd12", "train-only", 0.68526, 0.67771, 0.65671, "35m32s"],
+      ["2026-10-27", "lstm128_kd12_ftall", "valid fine-tune", null, null, 0.66004, "35m32s"],
+      ["2026-10-27", "gru128_kd12fin_y_ft", "valid fine-tune", null, null, 0.65858, "24m22s"],
+      ["2026-10-27", "gru128_kd12fin_y_s1_ft", "valid fine-tune", null, null, 0.65972, "24m11s"],
+      ["2026-10-27", "lstm128_kd12fin_y_ft", "valid fine-tune", null, null, 0.65826, "33m51s"],
+      ["2026-10-28", "lstm128_kd12_ftall_ro", "fine-tune + readout", null, null, 0.65999, "37m51s"],
+      ["2026-10-28", "lstm128_kd12_ftall_e8_ro", "fine-tune + readout", null, null, 0.66001, "37m36s"],
+      ["2026-10-28", "gru128_ens6e6", "train-only", 0.68938, 0.68236, 0.66162, "24m31s"],
+      ["2026-10-28", "gru128_ens6_ftall", "valid fine-tune", null, null, 0.66404, "24m51s"],
+      ["2026-10-28", "gru128_ens6_ftall_s1", "valid fine-tune", null, null, 0.66403, "25m16s"],
+      ["2026-10-29", "gru128_ens6_ftall_s2", "valid fine-tune", null, null, 0.66442, "25m41s"],
+      ["2026-10-29", "gru128_ens6_trlab_ftall", "valid fine-tune", null, null, 0.66405, "25m41s"],
+      ["2026-10-29", "gru128_la16e6_ftall", "valid fine-tune", null, null, 0.66382, "24m32s"]
+    ]
+  },
+  "leaderboard_reference": {
+    "source": "RESEARCH_20261029_FIRST.md:9-10 and NOTES.md:1639 (last successful top-of-board retrieval, 2026-10-29 11:01 UTC). Retrievals at 2026-10-31 03:18:43 and 03:29:12 UTC failed with HTTP 500 from the leaderboard API; receipt leaderboard_retrieval_20261031.json.",
+    "first": 0.6745,
+    "second": 0.67444,
+    "third": 0.67387,
+    "retrieved_utc": "2026-10-29T11:01:00Z"
+  },
+  "rank_history": {
+    "source": "NOTES.md:701 (27 Oct), NOTES.md:1783 (28 Oct plan), RESEARCH_20261029.md:4-6, RESEARCH_20261029_PUBLIC_FOLLOWUP.md:5-6,26,321, NOTES.md:1625,1639,1307, runs/submission_checks/20261031_0141_scheduled_check.json",
+    "rows": [
+      ["2026-10-27 18:30", "217/5526", 0.66004],
+      ["2026-10-28", "88/5534", 0.66404],
+      ["2026-10-29 00:06", "91", 0.66404],
+      ["2026-10-29 04:51", "92/5564", 0.66404],
+      ["2026-10-29 06:31", "81/5565", 0.66442],
+      ["2026-10-29 11:01", "84/5574", 0.66442],
+      ["2026-10-30 00:31", "86/5584", 0.66442],
+      ["2026-10-31 01:41", "87/5613", 0.66442]
+    ]
+  },
+  "public_gain_steps": {
+    "source": "TECHNICAL_REPORT.md:25-32; NOTES.md:9-33",
+    "steps": [
+      ["Plain GRU128 (raw inputs + differences)", 0.64861],
+      ["Row weights x P(row is scored)", 0.65376],
+      ["Distilled LSTM student (T12 causal ensemble), train only", 0.65671],
+      ["GRU student of ENS6, train only", 0.66162],
+      ["Fine-tune on all validation sequences", 0.66404],
+      ["Best of three seeds", 0.66442]
+    ],
+    "first_place": 0.6745
+  },
+  "transfer_fit": {
+    "source": "NOTES.md:1164-1165 and /home/mysterious/storage/scratch/connectome-astra-r4/REPORT.md:47 (public = 1.1000 x full-valid - 0.096836, r 0.9567). The seven rows are our six train-only singles plus the train-only two-model pair; the organisers' baseline is excluded.",
+    "points": ["gru128_diff", "gru128_rw1", "ens_gru_rw1_lstm", "gru128_rw2", "lstm128_kd10", "lstm128_kd12", "gru128_ens6e6"],
+    "reported_slope": 1.1,
+    "reported_intercept": -0.0968,
+    "reported_r": 0.957
+  },
+  "lookahead": {
+    "source": "NOTES.md:643-645 (teacher ladder, B), NOTES.md:215 and 219-222 (students, four epochs, alpha 1, B)",
+    "teacher_B": [
+      ["causal (L=0)", 0, 0.674],
+      ["LA8", 8, 0.715],
+      ["LA16", 16, 0.743],
+      ["LA32", 32, 0.781],
+      ["LA64", 64, 0.832],
+      ["LA256", 256, 0.935]
+    ],
+    "teacher_centred_pm512_B": 0.99,
+    "student_B_four_epochs": [
+      ["LA8", 8, 0.67917],
+      ["LA16", 16, 0.68024],
+      ["LA32", 32, 0.6808],
+      ["LA64", 64, 0.6793]
+    ],
+    "label_trained_B": 0.67511,
+    "student_LA16_six_epochs_B": 0.68089
+  },
+  "data_scaling": {
+    "source": "NOTES.md:199-200 (GRU baseline protocol, equal optimiser steps, valid B)",
+    "rows": [
+      [2500, 0.66187],
+      [5000, 0.67241],
+      [9500, 0.67511]
+    ],
+    "note": "The largest point is approximately 9,500 training sequences."
+  },
+  "finetune_teacher_share": {
+    "source": "NOTES.md:679-680 (valid-A fine-tune of the LA16 student, mean of three seeds, valid B). alpha is the TEACHER share of the target: alpha 0 = true labels only. TECHNICAL_REPORT.md:250 mislabels alpha as the label share.",
+    "rows": [
+      [0.0, 0.68174],
+      [0.25, 0.68239],
+      [0.5, 0.68264],
+      [1.0, 0.68159]
+    ]
+  },
+  "finetune_interpolation": {
+    "source": "NOTES.md:1238-1241 (runs/probes/ft_interp_v1.json); base + lambda x (fine-tune - base), two fine-tune seeds",
+    "lambda": [0, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0],
+    "B_seed0": [0.68236, 0.68352, 0.68375, 0.68376, 0.68349, 0.68304, 0.68108],
+    "B_seed1": [0.68236, 0.68353, 0.6838, 0.68384, 0.68362, 0.68316, 0.68088],
+    "holdout_seed0": [0.67076, 0.6713, 0.67121, 0.67097, 0.67048, 0.66977, 0.66673],
+    "holdout_seed1": [0.67076, 0.67119, 0.67108, 0.67087, 0.67041, 0.66983, 0.66672]
+  },
+  "class_anatomy": {
+    "source": "RESEARCH_20261030_SCORE_GAP_RESULTS.md:70-75 (normal control, B, mean over targets)",
+    "rows": [
+      [0, 0.125, 0.806238, 26.59, 15.91],
+      [1, 0.241, 0.775373, 16.6, 10.7],
+      [2, 0.469, 0.734947, 7.93, 5.5],
+      [3, 0.657, 0.429772, 48.88, 67.9]
+    ],
+    "columns": ["class", "tick", "within_class_wp", "metric_weight_share_pct", "affine_residual_error_share_pct"]
+  },
+  "value_of_information": {
+    "source": "RESEARCH_20261030_BEHAVIOUR.md:88-98 (A-fitted per-class weighted least squares, scored on B)",
+    "consensus_B": 0.682,
+    "rows": [
+      ["Rows to next i0 event; events in next 16 / 64 rows", 0.334, 0.6837],
+      ["i0 book change over the next 16 rows", 0.397, 0.6835],
+      ["i1 book change over the next 16 rows", 0.337, 0.6824],
+      ["Realised sequence level (mean y)", 0.437, 0.7123],
+      ["i0 book change at the next i0 event", 0.737, 0.8399],
+      ["Next-event change and timing", 0.751, 0.8527],
+      ["All event facts", 0.772, 0.8538]
+    ],
+    "columns": ["added_future_fact", "B_alone", "B_with_consensus"]
+  },
+  "ensembles": {
+    "source": "RESEARCH_20261030_BEHAVIOUR.md:21-26",
+    "rows": [
+      ["Train-only", 166, 0.6762, 0.68328, 0.68184, 0.9834],
+      ["Train-only, distilled", 91, 0.6808, 0.68328, 0.68271, 0.9944],
+      ["Train-only, label-trained", 75, 0.6706, 0.68102, 0.67887, 0.9755],
+      ["All, incl. valid-A fine-tunes", 253, 0.6779, 0.68404, 0.68275, 0.9858]
+    ],
+    "columns": ["pool", "members", "mean_member_B", "best_member_B", "equal_average_B", "mean_pairwise_corr"]
+  },
+  "cpu_budget": {
+    "source": "NOTES.md:1166-1170 (Astra round, tools/bench.py on P-core 4); RESEARCH_20261030_CPU_BUDGET_RESULTS.md:21-29; TECHNICAL_REPORT.md:197; leaderboard scoring times",
+    "scorer_limit_min": 60,
+    "policy_conservative_min": 55,
+    "rows": [
+      ["GRU128 x2 (production)", 18.15, 25.2, 24.5, 25.7, "official scorer 24m31s-25m41s"],
+      ["GRU224 x1, proj 96", 16.9, 25.0, 25.0, 25.0, "projected"],
+      ["GRU256 x1, proj 128", 23.3, 34.5, 32.0, 37.0, "projected"],
+      ["GRU96 x2 pair", 24.8, 35.5, 34.0, 37.0, "projected"],
+      ["ENS6 + LA16 pair (equal)", 29.37, 46.94, 46.94, 51.63, "projected; upper = 10% stress"],
+      ["GRU256 x2 (fp32)", 72.5, 107.0, 107.0, 107.0, "projected; over budget"]
+    ],
+    "columns": ["model", "local_us_per_row", "scorer_min", "low_min", "high_min", "basis"]
+  },
+  "latest_round": {
+    "source": "runs/residual_event_20261031/result.json (event size, quantiles .00625/.99375); runs/event_target_20261031/result.json (target WP, quantiles .025/.975)",
+    "event_size_mse_reduction": {
+      "B": [0.001353608191724841, 0.0007191347203101269, 0.0019941370217256837],
+      "holdout": [0.004626187774096622, 0.0015780896955926167, 0.008183497804650648]
+    },
+    "target_vs_state_wp": {
+      "B": [-0.00010948841377494967, -0.00019527995170823959, -4.024347513770511e-05],
+      "holdout": [3.7515013201483427e-07, -0.00013164659488428543, 0.00014954621159272844]
+    },
+    "target_vs_backbone_wp": {
+      "B": [-0.006671155498223835, -0.010040844940458133, -0.003801695266118306],
+      "holdout": [-0.007761397048637153, -0.010762816667959254, -0.004505014244822318]
+    },
+    "scores": {
+      "backbone": [0.6823624345271142, 0.6765945810261739],
+      "state": [0.6758007674426654, 0.6688328088274047],
+      "feature": [0.6756912790288904, 0.6688331839775368],
+      "placebo": [0.6757896804885921, 0.6687558926204369]
+    }
+  },
+  "catalogue": {
+    "source": "TECHNICAL_REPORT.md section 5 and the RESEARCH_*_RESULTS.md / NOTES.md entries cited per row. delta = candidate minus its matched control, mean WP. cohort B = valid half B; P3 = P3-weighted train holdout or fitting-data screen.",
+    "columns": ["family", "experiment", "delta", "cohort", "adopted", "source"],
+    "rows": [
+      ["Teachers and distillation", "Lookahead (LA16) teacher instead of labels", 0.00513, "B", true, "NOTES.md:215"],
+      ["Teachers and distillation", "ENS6 causal-ensemble teacher instead of LA16", 0.00147, "B", true, "TECHNICAL_REPORT.md:179; NOTES.md:222"],
+      ["Teachers and distillation", "Averaged lookahead teachers (LA16ENS)", 0.0008, "B", false, "TECHNICAL_REPORT.md:180"],
+      ["Teachers and distillation", "Cross-fitted (out-of-fold) teacher", 0.0002, "B", false, "TECHNICAL_REPORT.md:181"],
+      ["Teachers and distillation", "Hidden-feature distillation", 5e-05, "B", false, "TECHNICAL_REPORT.md:182"],
+      ["Teachers and distillation", "Curriculum LA8 to LA16", 0.0001, "B", false, "TECHNICAL_REPORT.md:184"],
+      ["Teachers and distillation", "Refreshed teacher ENS6R, three seeds", 7e-05, "B", false, "NOTES.md:1223"],
+      ["Teachers and distillation", "Half the labels replaced by LA64 targets", 0.00018, "B", false, "RESEARCH_20261029_LABEL_HALF_RESULTS.md:3"],
+      ["Teachers and distillation", "Expected-magnitude (moment) teacher", 0.00039, "B", false, "RESEARCH.md:161-163"],
+      ["Teachers and distillation", "Teacher adapted on validation first", -0.0006, "B", false, "TECHNICAL_REPORT.md:189"],
+      ["Teachers and distillation", "Online teacher on density-augmented inputs", -0.0004, "B", false, "TECHNICAL_REPORT.md:183"],
+      ["Teachers and distillation", "Uniform instead of |y| row weights", -0.0018, "B", false, "TECHNICAL_REPORT.md:188"],
+      ["Teachers and distillation", "Teacher-magnitude row weights", -0.0076, "B", false, "TECHNICAL_REPORT.md:188"],
+      ["Teachers and distillation", "Second GRU on lookahead-teacher residual", -0.00022, "B", false, "RESEARCH_20261030_RESIDUAL.md:56"],
+      ["Capacity and architecture", "GRU256 on LA16ENS, train only", 0.0016, "B", false, "TECHNICAL_REPORT.md:197"],
+      ["Capacity and architecture", "GRU256 after the valid-A fine-tune", 2e-05, "B", false, "NOTES.md:1127-1129"],
+      ["Capacity and architecture", "One-layer GRU256 that fits the budget", -0.00027, "B", false, "NOTES.md:1266"],
+      ["Capacity and architecture", "Pair of GRU96s on different teachers", -0.00068, "B", false, "NOTES.md:1270"],
+      ["Capacity and architecture", "minGRU x4 (parallel recurrence)", 0.00011, "B", false, "RESEARCH.md:174"],
+      ["Capacity and architecture", "Convolutional book encoder", 0.00079, "B", false, "RESEARCH.md:120"],
+      ["Capacity and architecture", "7M-parameter LLM-style hybrid vs GRU256", -0.00111, "B", false, "NOTES.md:1412-1417"],
+      ["Capacity and architecture", "Local attention over 128 recurrent states", -0.00038, "P3", false, "RESEARCH_20261030_LOCAL_ATTENTION_RESULTS.md:3-4"],
+      ["Capacity and architecture", "Error-feedback fast-weight memory", -0.01093, "P3", false, "RESEARCH_20261029_FAST_MEMORY_RESULTS.md:69"],
+      ["Capacity and architecture", "Learned boundary normalisation", 0.00039, "P3", false, "RESEARCH_20261029_BOUNDARY_NORM_RESULTS.md:31"],
+      ["Objectives and optimisation", "Row-weight exponent gamma = 2", -0.0012, "B", false, "NOTES.md:57"],
+      ["Objectives and optimisation", "64-bin histogram auxiliary head", 0.00105, "B", false, "RESEARCH.md:120-121"],
+      ["Objectives and optimisation", "Pure histogram (distributional) loss", -0.00227, "B", false, "RESEARCH.md:130-131"],
+      ["Objectives and optimisation", "Exact joint-lattice head", -0.00034, "B", false, "NOTES.md:1085"],
+      ["Objectives and optimisation", "Weighted-Pearson term in the fine-tune loss", 7e-05, "B", false, "NOTES.md:231-232"],
+      ["Objectives and optimisation", "Future-input auxiliary head", -0.00049, "B", false, "RESEARCH_20261030_INPUT_AUX.md:46"],
+      ["Objectives and optimisation", "Muon optimiser (lr chosen on holdout)", -0.00016, "B", false, "RESEARCH_20261030_MUON.md:47; NOTES.md:1400-1403"],
+      ["Inputs and features", "Cross-sectional block statistics (label model)", 0.00164, "B", false, "NOTES.md:165"],
+      ["Inputs and features", "Ordinal order-flow features", 0.00058, "B", false, "RESEARCH.md:217"],
+      ["Inputs and features", "Exact book-state memory (residual head)", -0.00013, "B", false, "NOTES.md:1145-1146"],
+      ["Inputs and features", "Event-anchored i1 and trade changes", -0.00033, "B", false, "NOTES.md:1147-1148"],
+      ["Inputs and features", "Staged future-input pretraining", -0.00112, "P3", false, "RESEARCH_20261029_INPUT_PRETRAINING_RESULTS.md:35"],
+      ["Inputs and features", "Cross-instrument signed area", -0.00114, "P3", false, "DIAGNOSIS.md:95"],
+      ["Inputs and features", "First-99-row prefix summaries", -0.00055, "P3", false, "DIAGNOSIS.md:94"],
+      ["Training procedure", "Mask-model row weights (first submission recipe)", 0.00132, "B", true, "NOTES.md:11,14"],
+      ["Training procedure", "Chunk interleaving, three-seed confirmation", -4e-05, "P3", false, "RESEARCH_20261029_CHUNK_ORDER_RESULTS.md:3-5"],
+      ["Training procedure", "Same-class sequence mixup", -0.00076, "B", false, "RESEARCH_20261029_PRETRAINING_AUGMENTATION.md:58"],
+      ["Training procedure", "Hard-example fine-tune (soft weights)", -0.00246, "B", false, "NOTES.md:1438-1441"],
+      ["Training procedure", "Train-label stage before the fine-tune", 0.00028, "B", false, "DIAGNOSIS.md:89"],
+      ["Adaptation, readouts and ensembles", "Fine-tune on validation half A", 0.0014, "B", true, "NOTES.md:1129; TECHNICAL_REPORT.md:249"],
+      ["Adaptation, readouts and ensembles", "Ridge readout on current-row products", 0.0015, "B", false, "TECHNICAL_REPORT.md:253"],
+      ["Adaptation, readouts and ensembles", "Tick-class specialists, causally routed", 0.00057, "B", false, "NOTES.md:842-846"],
+      ["Adaptation, readouts and ensembles", "Input-only hard-specialist gate", 0.00021, "B", false, "RESEARCH_20261030_SCORE_GAP_RESULTS.md:110-112"],
+      ["Adaptation, readouts and ensembles", "Extrapolated fine-tune weights (1.25x)", -0.00025, "B", false, "NOTES.md:1240"],
+      ["Adaptation, readouts and ensembles", "Full-budget ENS6 + LA16 pair", 0.00043, "B", false, "NOTES.md:1316"],
+      ["Adaptation, readouts and ensembles", "Three-seed average vs mean member", 0.00024, "B", false, "NOTES.md:1101-1102 (vs the best single seed: -0.00010)"],
+      ["Adaptation, readouts and ensembles", "Signed-event target calibration vs state-only", -0.00011, "B", false, "RESEARCH_20261031_EVENT_TARGET_RESULTS.md:42"]
+    ]
+  }
+}
