@@ -36,6 +36,14 @@ are set by measured throughput (an addendum records them before each launch); ev
 holdout, so the trajectories are comparable even where the totals differ. Scored with `scripts/holdout_eval.py`
 (B with the true mask, holdout with P3) on `last.pt`.
 
+### Addendum, schedule (measured before launch)
+
+tfL measured 2.38 s per batch-32 step on the RTX 5090 (200 steps in 475 s after compilation), so one pass over the
+204M fitting rows (6,380 steps) takes about 4.2 hours. Fixed schedule: **tfS 4 epochs, tfL 2 epochs, tfM 3
+epochs**, run in that order by `runs/scale_ladder_20261031/ladder.sh` (about 15 hours), each followed by
+`scripts/holdout_eval.py --batch 16`. Because the epoch counts differ, the per-epoch B and holdout logs are part
+of the result, and a gate failure at tfL's second epoch does not by itself exclude longer training.
+
 ## Arm B: Gemini 3.5 Flash-Lite supervised fine-tuning (Vertex AI, free-trial credit)
 
 `scripts/gemini_sft_data.py` writes one text example per causal row: rows r-3..r0 and the means of the last
