@@ -312,3 +312,105 @@ def test_smoke_benchmark_cli_writes_json_and_markdown(tmp_path: Path) -> None:
     md_text = md_out.read_text()
     assert "Synthetic data notice" in md_text
     assert "./scripts/rerun_single_core_bench.sh" in md_text
+
+
+def test_non_finite_parity_failure_writes_json_and_markdown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    json_out = tmp_path / "nan_fail.json"
+    md_out = tmp_path / "nan_fail.md"
+
+    def fake_invoke_worker(
+        *,
+        backend: str,
+        warmup_rows: int,
+        timed_rows: int,
+        repeats: int,
+        save_pred: Path | None = None,
+        save_pred_rows: int | None = None,
+        init_only: bool = False,
+        **kwargs,
+    ) -> dict:
+        if init_only:
+            return {
+                "backend": backend,
+                "import_s": 0.01,
+                "init_s": 0.02,
+                "numba_cache_files": 1,
+                "rss_after_init_mib": 10.0,
+                "peak_rss_after_init_mib": 10.0,
+            }
+        if save_pred is not None:
+            n = save_pred_rows or timed_rows
+            arr = np.zeros((n, 2), dtype=np.float32)
+            if backend != "numpy":
+                arr[0, 0] = np.nan
+            np.save(save_pred, arr)
+        finite_ok = backend == "numpy"
+        return {
+            "backend": backend,
+            "weight_layout": "in_out",
+            "weights_dtype": "fp32",
+            "pinned_affinity": [0],
+            "init": {
+                "import_s": 0.01,
+                "cold_init_s": 0.05,
+                "numba_cache_files": 1,
+                "rss_after_init_mib": 10.0,
+                "peak_rss_after_init_mib": 10.0,
+            },
+            "warmup": {"rows": warmup_rows, "wall_s": 0.01, "no_late_jit": True},
+            "steady_state": {
+                "repeats": repeats,
+                "timed_rows": timed_rows,
+                "wall_s": summarize_samples([0.01] * repeats),
+                "rows_per_sec": summarize_samples([1000.0] * repeats),
+                "us_per_row": summarize_samples([1000.0] * repeats),
+                "rss_mib": summarize_samples([10.0] * repeats),
+                "peak_rss_mib": summarize_samples([10.0] * repeats),
+            },
+            "contract_checks": {
+                "warmup_contract_ok": True,
+                "finite_outputs_ok": finite_ok,
+                "sequence_reset_bitwise_ok": True,
+                "causal_prefix_bitwise_ok": True,
+                "no_late_jit_ok": True,
+            },
+        }
+
+    monkeypatch.setattr(harness, "_invoke_worker", fake_invoke_worker)
+    args = harness.parse_args(
+        [
+            "--smoke",
+            "--repeats",
+            "2",
+            "--head-to-head-rows",
+            "120",
+            "--head-to-head-warmup",
+            "20",
+            "--full-seq-rows",
+            "120",
+            "--full-seq-warmup",
+            "20",
+            "--json-out",
+            str(json_out),
+            "--md-out",
+            str(md_out),
+        ]
+    )
+    report = harness.run_benchmark_suite(args)
+
+    assert report["all_passed"] is False
+    assert json_out.is_file()
+    assert md_out.is_file()
+    loaded = json.loads(json_out.read_text())
+    assert loaded["all_passed"] is False
+    assert len(loaded["parity"]) == 2
+    for entry in loaded["parity"]:
+        assert entry["passed"] is False
+        assert entry["finite_candidate"] is False
+        assert entry["max_abs_diff"] is None
+    assert loaded["speedups"][0]["max_abs_diff"] is None
+    md_text = md_out.read_text()
+    assert "FAIL" in md_text
+    assert "non-finite" in md_text

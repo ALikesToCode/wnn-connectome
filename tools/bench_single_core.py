@@ -56,6 +56,7 @@ from tools.bench_single_core_report import (  # noqa: E402
     classify_host_load,
     evaluate_parity,
     render_markdown_report,
+    sanitize_non_finite,
     summarize_samples,
 )
 
@@ -579,6 +580,8 @@ def run_benchmark_suite(args: argparse.Namespace) -> dict:
         "speedups": speedups,
         "quiet_window_rerun_command": "./scripts/rerun_single_core_bench.sh",
     }
+
+    report = sanitize_non_finite(report)
 
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)

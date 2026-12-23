@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 import numpy as np
 
@@ -320,6 +321,23 @@ def classify_host_load(
     }
 
 
+def sanitize_non_finite(value):
+    """Replace non-finite floats recursively with None for strict JSON serialization."""
+    if isinstance(value, dict):
+        return {k: sanitize_non_finite(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [sanitize_non_finite(v) for v in value]
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def _fmt_sci(value: float | None) -> str:
+    if value is None or not math.isfinite(value):
+        return "non-finite"
+    return f"{value:.3e}"
+
+
 def render_markdown_report(report: dict) -> str:
     """Render a concise, evidence-backed Markdown summary from the JSON artifact."""
     env = report["environment"]
@@ -368,8 +386,8 @@ def render_markdown_report(report: dict) -> str:
         )
         lines.append(
             f"| `{entry['case']}` | `{entry['candidate_backend']}` | {entry['rows']} | "
-            f"{entry['max_abs_diff']:.3e} | {entry['max_rel_diff']:.3e} | "
-            f"{entry['max_allclose_ratio']:.3e} | `{flags}` | "
+            f"{_fmt_sci(entry['max_abs_diff'])} | {_fmt_sci(entry['max_rel_diff'])} | "
+            f"{_fmt_sci(entry['max_allclose_ratio'])} | `{flags}` | "
             f"{'PASS' if entry['passed'] else 'FAIL'} |"
         )
 
@@ -409,7 +427,7 @@ def render_markdown_report(report: dict) -> str:
         for sp in report["speedups"]:
             lines.append(
                 f"| `{sp['case']}` | `{sp['baseline_backend']}` | `{sp['candidate_backend']}` | "
-                f"{sp['speedup_median_rps']:.2f}x | {sp['max_abs_diff']:.3e} |"
+                f"{sp['speedup_median_rps']:.2f}x | {_fmt_sci(sp['max_abs_diff'])} |"
             )
 
     lines.extend(
