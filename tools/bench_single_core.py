@@ -41,7 +41,6 @@ if str(ROOT) not in sys.path:
 
 import numpy as np  # noqa: E402
 
-from connectome.synthetic_export import export_synthetic_submission, make_synthetic_rows  # noqa: E402
 from tools.bench_single_core_report import (  # noqa: E402
     DEFAULT_REPEATS,
     PARITY_REL_DENOM_FLOOR,
@@ -137,6 +136,8 @@ def _package_versions() -> dict[str, str]:
 def _load_exported_model(export_dir: Path, requested_backend: str):
     if requested_backend == "numpy":
         sys.modules["numba"] = None  # type: ignore[assignment]
+        sys.modules["scipy"] = None  # type: ignore[assignment]
+        sys.modules["scipy.linalg"] = None  # type: ignore[assignment]
     elif requested_backend == "numba-loops":
         sys.modules["scipy"] = None  # type: ignore[assignment]
         sys.modules["scipy.linalg"] = None  # type: ignore[assignment]
@@ -202,6 +203,14 @@ def _run_worker(args: argparse.Namespace) -> None:
         raise RuntimeError(f"expected backend {args.backend!r}, got {actual_backend!r}")
     if "torch" in sys.modules:
         raise RuntimeError("runtime unexpectedly imported torch")
+    if actual_backend == "numpy" and (
+        sys.modules.get("numba") is not None
+        or "llvmlite" in sys.modules
+        or sys.modules.get("scipy") is not None
+    ):
+        raise RuntimeError("numpy worker unexpectedly imported numba or scipy")
+    if actual_backend == "numba-loops" and sys.modules.get("scipy") is not None:
+        raise RuntimeError("numba-loops worker unexpectedly imported scipy")
 
     sigs_after_init = _signatures(model)
     rss_init, peak_init = _read_proc_mem_bytes()
@@ -366,6 +375,8 @@ def _invoke_worker(
 
 
 def run_benchmark_suite(args: argparse.Namespace) -> dict:
+    from connectome.synthetic_export import export_synthetic_submission, make_synthetic_rows
+
     core, pcores, freqs = _detect_cpu_topology(args.core)
     use_taskset = shutil.which("taskset") is not None
     cases = build_cases(smoke=args.smoke)

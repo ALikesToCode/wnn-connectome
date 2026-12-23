@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
 
-from connectome.synthetic_export import SyntheticMemberSpec
+if TYPE_CHECKING:
+    from connectome.synthetic_export import SyntheticMemberSpec
 
 SYNTHETIC_SEED = 20261221
 PARITY_TOLERANCE_ATOL = 1e-4
@@ -40,6 +42,8 @@ class BenchmarkCase:
 
 def build_cases(smoke: bool = False) -> list[BenchmarkCase]:
     """Return the deterministic synthetic case catalog."""
+    from connectome.synthetic_export import SyntheticMemberSpec
+
     gru128 = SyntheticMemberSpec(
         rnn="gru",
         feat_diff=True,

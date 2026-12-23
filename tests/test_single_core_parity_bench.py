@@ -414,3 +414,59 @@ def test_non_finite_parity_failure_writes_json_and_markdown(
     md_text = md_out.read_text()
     assert "FAIL" in md_text
     assert "non-finite" in md_text
+
+
+def test_numpy_worker_does_not_import_accelerators(tmp_path: Path) -> None:
+    rows = make_synthetic_rows(40, seed=1234)
+    rows_npy = tmp_path / "rows.npy"
+    np.save(rows_npy, rows)
+    spec = SyntheticMemberSpec(rnn="gru", d_in=32, hidden=32, layers=1, ema_alphas=(0.1,))
+    export_dir = export_synthetic_submission(
+        [spec],
+        [1.0],
+        tmp_path / "export",
+        seed=5678,
+        weights_dtype="fp32",
+        gate_layout="separate",
+        weight_layout="out_in",
+    )
+
+    # Importing tools.bench_single_core and running a numpy worker in a fresh process must
+    # not load connectome.engine, numba, llvmlite, or scipy.
+    probe = (
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "from tools import bench_single_core as h\n"
+        "before = {\n"
+        "    'engine': 'connectome.engine' in sys.modules,\n"
+        "    'numba': sys.modules.get('numba') is not None,\n"
+        "    'llvmlite': 'llvmlite' in sys.modules,\n"
+        "    'scipy': sys.modules.get('scipy') is not None,\n"
+        "}\n"
+        "model, _, _ = h._load_exported_model(Path(sys.argv[1]), 'numpy')\n"
+        "after = {\n"
+        "    'backend': model.engine.backend,\n"
+        "    'engine': 'connectome.engine' in sys.modules,\n"
+        "    'numba': sys.modules.get('numba') is not None,\n"
+        "    'llvmlite': 'llvmlite' in sys.modules,\n"
+        "    'scipy': sys.modules.get('scipy') is not None,\n"
+        "}\n"
+        "print(json.dumps({'before': before, 'after': after}))\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-B", "-c", probe, str(export_dir)],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=60,
+    )
+    info = json.loads(proc.stdout)
+    assert info["before"] == {"engine": False, "numba": False, "llvmlite": False, "scipy": False}
+    assert info["after"] == {
+        "backend": "numpy",
+        "engine": False,
+        "numba": False,
+        "llvmlite": False,
+        "scipy": False,
+    }
