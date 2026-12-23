@@ -8,3 +8,6 @@ runs/
 submissions/*.zip
 .ruff_cache/
 .pytest_cache/
+
+# Benchmark output depends on the machine and its load
+/benchmarks/
