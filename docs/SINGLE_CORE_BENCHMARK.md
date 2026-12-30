@@ -48,7 +48,7 @@ installed offline into a lightweight local venv inside the worktree:
 | `scipy` | *(optional)* | Optional BLAS in Numba | `1.18.1` (installed) | Enables `numba-blas`; falls back to `numba-loops` if absent |
 | `psutil` | *(optional)* | Optional | `7.2.2` (installed) | Harness reads `/proc/self/status` + `resource` directly |
 | `torch` | `>=2.9` (cu130) | **No** (training/export only) | `2.15.0` (installed) | Never imported by `connectome/engine.py` or `tools/bench_single_core.py` |
-| `pyarrow` | `==23.0.1` | `tools/bench.py` only | `26.0.1` (installed) | Not needed by synthetic harness |
+| `pyarrow` | `==26.0.1` | Parquet conversion and scoring | `26.0.1` (installed) | Not needed by synthetic harness |
 | `onnxruntime` | `==1.23.2` | Baseline only | `1.29.0` (installed) | Not needed by `connectome/engine.py` |
 | `tqdm` | `*` | Training/scripts only | `4.70.1` (installed) | Not needed by runtime |
 | `pytest` | `>=8` (dev) | Tests only | **Missing** in system Python | Installed offline in local `.venv` (`--system-site-packages`, `pytest 9.2.0`) |
